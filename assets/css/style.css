@@ -1,0 +1,748 @@
+/**
+ * Venux Universal Design System v2.6 - Core Stylesheet
+ * چارچوب استاندارد مهندسی رابط کاربری، هویت بصری و توکن‌های انعطاف‌پذیر ونوکس
+ * Dual-Theme: Warm Cream (#EFE7DB) & Deep Dark Navy (#070B16)
+ * Strict Zero-Emoji Rule & Titanium Obsidian Rule (#0C1527)
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap');
+
+/* ========================================================================= */
+/* ۱. توکن‌های رنگی دوگانه (Dual-Theme Tokens)                                */
+/* ========================================================================= */
+
+:root,
+[data-theme="cream"],
+[data-theme="light"] {
+    --bg-base: #EFE7DB;
+    --bg-surface: #F8F3EA;
+    --bg-card: #FAF6EF;
+    --border-subtle: #DECDBE;
+    --border-hover: #2563EB;
+
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #7C7164;
+    --text-dim: #64748B;
+
+    --accent-vivid: #2563EB;
+    --accent-vivid-soft: rgba(37, 99, 235, 0.08);
+    --accent-primary: #0F172A;
+    --accent-hover: #1E293B;
+
+    --status-live: #059669;
+    --status-warning: #D97706;
+    --status-danger: #DC2626;
+
+    --gold-gradient: linear-gradient(135deg, #FDE68A 0%, #F59E0B 100%);
+    --gold-text: #78350F;
+
+    --sidebar-bg: #FAF6EF;
+    --topbar-bg: rgba(250, 246, 239, 0.85);
+
+    /* Titanium Obsidian Specific (Always Solid Dark) */
+    --titanium-bg: #0C1527;
+    --titanium-text: #FFFFFF;
+    --titanium-subtext: #94A3B8;
+    --titanium-border: rgba(255, 255, 255, 0.12);
+
+    --font-stack: 'Vazirmatn', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+[data-theme="navy"],
+[data-theme="dark"] {
+    --bg-base: #070B16;
+    --bg-surface: #0E1726;
+    --bg-card: #0F1B2E;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-hover: rgba(56, 189, 248, 0.35);
+
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --text-dim: #475569;
+
+    --accent-vivid: #06B6D4;
+    --accent-vivid-soft: rgba(6, 182, 212, 0.15);
+    --accent-primary: #0284C7;
+    --accent-hover: #0369A1;
+
+    --status-live: #10B981;
+    --status-warning: #F59E0B;
+    --status-danger: #EF4444;
+
+    --gold-gradient: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+    --gold-text: #F8FAFC;
+
+    --sidebar-bg: #0F1B2E;
+    --topbar-bg: rgba(15, 27, 46, 0.85);
+
+    /* Titanium Obsidian Specific */
+    --titanium-bg: #0C1527;
+    --titanium-text: #FFFFFF;
+    --titanium-subtext: #94A3B8;
+    --titanium-border: rgba(255, 255, 255, 0.15);
+
+    --font-stack: 'Vazirmatn', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* ========================================================================= */
+/* ۲. ریست و ساختار کلی (Base & Reset)                                       */
+/* ========================================================================= */
+
+html {
+    background-color: var(--bg-base);
+    color-scheme: light dark;
+}
+
+html[data-theme="navy"], html.dark {
+    background-color: #070B16 !important;
+    color-scheme: dark;
+}
+
+html[data-theme="cream"], html.cream {
+    background-color: #EFE7DB !important;
+    color-scheme: light;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-stack);
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    direction: rtl;
+    text-align: right;
+    min-height: 100vh;
+    overflow-x: hidden;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: var(--accent-vivid);
+    text-decoration: none;
+    transition: opacity 0.2s ease;
+}
+
+a:hover {
+    opacity: 0.85;
+}
+
+/* Glassmorphism */
+.apple-glass {
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+/* ========================================================================= */
+/* ۳. کارت انحصاری تیتانیوم ابسیدین (The Obsidian Titanium Rule)               */
+/* ========================================================================= */
+
+.titanium-card,
+.bg-titanium {
+    background-color: var(--titanium-bg) !important;
+    color: var(--titanium-text) !important;
+    border: 1px solid var(--titanium-border) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    position: relative;
+    overflow: hidden;
+    border-radius: 1.5rem;
+}
+
+.titanium-card * {
+    color: inherit;
+}
+
+.titanium-card .text-dim,
+.titanium-card .text-muted,
+.titanium-card .text-slate-400 {
+    color: var(--titanium-subtext) !important;
+}
+
+.titanium-card .badge-toman {
+    background: rgba(37, 99, 235, 0.25);
+    color: #60A5FA;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    font-weight: 700;
+    font-size: 11px;
+    padding: 2px 10px;
+    border-radius: 9999px;
+}
+
+/* ========================================================================= */
+/* ۴. سایدبار، نوبار و ساختار لایه‌بندی ادمین (Layout & Navigation)            */
+/* ========================================================================= */
+
+.admin-app {
+    display: flex;
+    min-height: 100vh;
+    width: 100%;
+    position: relative;
+}
+
+/* دسکتاپ: سایدبار ثابت w-64 */
+.admin-sidebar {
+    width: 16rem; /* 256px / w-64 */
+    flex-shrink: 0;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    background-color: var(--sidebar-bg);
+    border-left: 1px solid var(--border-subtle);
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    z-index: 30;
+    overflow-y: auto;
+}
+
+.admin-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.admin-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    border-bottom: 1px solid var(--border-subtle);
+    background-color: var(--topbar-bg);
+    padding: 0.85rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.page-body {
+    flex: 1;
+    padding: 1.5rem;
+    max-width: 80rem; /* 1280px / 7xl */
+    width: 100%;
+    margin: 0 auto;
+}
+
+/* لینک‌های منو */
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 1rem;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.nav-link:hover {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    opacity: 1;
+}
+
+.nav-link.active {
+    background-color: var(--accent-vivid);
+    color: #FFFFFF !important;
+    font-weight: 700;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.nav-link.active svg {
+    stroke: #FFFFFF !important;
+}
+
+.menu-category {
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    padding: 0.5rem 0.75rem 0.25rem;
+    text-transform: uppercase;
+}
+
+/* ========================================================================= */
+/* ۵. کارت‌ها، کانتینرها و KPI ها                                             */
+/* ========================================================================= */
+
+.card-venux {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.25rem;
+    padding: 1.25rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+.kpi-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.25rem;
+    padding: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.kpi-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.kpi-icon.blue {
+    background-color: rgba(37, 99, 235, 0.12);
+    color: #2563EB;
+}
+
+.kpi-icon.cyan {
+    background-color: rgba(6, 182, 212, 0.12);
+    color: #06B6D4;
+}
+
+.kpi-icon.green {
+    background-color: rgba(16, 185, 129, 0.12);
+    color: #10B981;
+}
+
+.kpi-icon.amber {
+    background-color: rgba(245, 158, 11, 0.12);
+    color: #F59E0B;
+}
+
+.kpi-data h3 {
+    font-size: 1.4rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.2;
+}
+
+.kpi-data p {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 0.2rem;
+}
+
+/* ========================================================================= */
+/* ۶. جداول مدرن ونوکس (Modern Data Tables)                                  */
+/* ========================================================================= */
+
+table {
+    border-collapse: collapse;
+}
+
+table th,
+table td {
+    vertical-align: middle !important;
+}
+
+.text-center,
+th.text-center,
+td.text-center {
+    text-align: center !important;
+}
+
+th.text-right,
+td.text-right {
+    text-align: right !important;
+}
+
+th.text-left,
+td.text-left {
+    text-align: left !important;
+}
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: 1.25rem;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-card);
+}
+
+.table-venux {
+    width: 100%;
+    text-align: right;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.table-venux th {
+    padding: 0.85rem 1rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border-subtle);
+    background-color: var(--bg-surface);
+    vertical-align: middle;
+}
+
+.table-venux td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    vertical-align: middle;
+}
+
+.table-venux tr:last-child td {
+    border-bottom: none;
+}
+
+.table-venux tbody tr:hover {
+    background-color: var(--bg-surface);
+}
+
+/* ========================================================================= */
+/* ۷. فرم‌ها، اینپوت‌ها و فیلدها (Forms & Inputs)                              */
+/* ========================================================================= */
+
+.form-group {
+    margin-bottom: 1.1rem;
+}
+
+.form-label {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    margin-bottom: 0.4rem;
+}
+
+.form-input,
+.form-select,
+.form-textarea {
+    width: 100%;
+    padding: 0.65rem 0.95rem;
+    border-radius: 0.85rem;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    outline: none;
+    transition: all 0.2s ease;
+}
+
+.form-input:focus,
+.form-select:focus,
+.form-textarea:focus {
+    border-color: var(--accent-vivid);
+    box-shadow: 0 0 0 3px var(--accent-vivid-soft);
+}
+
+/* ========================================================================= */
+/* ۸. دکمه‌ها (Buttons)                                                      */
+/* ========================================================================= */
+
+.btn-venux {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.55rem 1.1rem;
+    border-radius: 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+    transition: all 0.2s ease;
+}
+
+.btn-primary {
+    background-color: var(--accent-vivid);
+    color: #FFFFFF !important;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+}
+
+.btn-primary:hover {
+    opacity: 0.92;
+    transform: translateY(-1px);
+}
+
+.btn-secondary {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary) !important;
+}
+
+.btn-secondary:hover {
+    background-color: var(--border-subtle);
+}
+
+.btn-danger {
+    background-color: rgba(220, 38, 38, 0.12);
+    border: 1px solid rgba(220, 38, 38, 0.25);
+    color: var(--status-danger) !important;
+}
+
+.btn-danger:hover {
+    background-color: var(--status-danger);
+    color: #FFFFFF !important;
+}
+
+.btn-theme-toggle {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 0.85rem;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-surface);
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    line-height: 1 !important;
+    cursor: pointer;
+    color: var(--text-primary);
+    font-size: 1.15rem;
+    padding: 0;
+    user-select: none;
+    transition: transform 0.15s ease, background-color 0.2s ease;
+}
+
+.btn-theme-toggle:hover {
+    transform: scale(1.05);
+}
+
+.btn-theme-toggle:active {
+    transform: scale(0.95);
+}
+
+/* ========================================================================= */
+/* ۹. بج‌ها و وضعیت‌ها (Badges & Alerts)                                      */
+/* ========================================================================= */
+
+.badge-venux,
+.badge,
+span[class*="rounded-full"],
+span[class*="rounded-xl"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+}
+
+.badge-venux {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.badge-success {
+    background-color: rgba(16, 185, 129, 0.12);
+    color: var(--status-live);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.badge-warning {
+    background-color: rgba(245, 158, 11, 0.12);
+    color: var(--status-warning);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.badge-danger {
+    background-color: rgba(239, 68, 68, 0.12);
+    color: var(--status-danger);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.badge-info {
+    background-color: var(--accent-vivid-soft);
+    color: var(--accent-vivid);
+    border: 1px solid var(--border-subtle);
+}
+
+.alert-venux {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.85rem 1.15rem;
+    border-radius: 1rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin-bottom: 1.25rem;
+}
+
+.alert-success {
+    background-color: rgba(16, 185, 129, 0.12);
+    color: var(--status-live);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.alert-danger {
+    background-color: rgba(239, 68, 68, 0.12);
+    color: var(--status-danger);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+/* ========================================================================= */
+/* ۱۰. صفحات احراز هویت (Auth Pages & Cards)                                  */
+/* ========================================================================= */
+
+.auth-wrapper {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background-color: var(--bg-base);
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 28rem;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.5rem;
+    padding: 2.25rem;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+}
+
+.auth-brand-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    background-color: var(--accent-vivid-soft);
+    color: var(--accent-vivid);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.auth-title {
+    font-size: 1.45rem;
+    font-weight: 900;
+    color: var(--text-primary);
+    margin: 0.75rem 0 0.25rem;
+}
+
+.auth-subtitle {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-bottom: 1.5rem;
+}
+
+/* ========================================================================= */
+/* ۱۱. مودال‌ها (Modals)                                                      */
+/* ========================================================================= */
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    z-index: 60;
+}
+
+.modal-overlay.active {
+    display: flex;
+}
+
+.modal-box {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 1.5rem;
+    width: 100%;
+    max-width: 32rem;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 1.75rem;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    animation: modalSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalSlideIn {
+    from {
+        opacity: 0;
+        transform: translateY(16px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* ========================================================================= */
+/* ۱۲. اسکرول‌بار شیک و تمیز (Clean Scrollbar)                                */
+/* ========================================================================= */
+
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--border-subtle);
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+.skip-to-content {
+    position: fixed;
+    inset-block-start: 0.75rem;
+    inset-inline-start: 0.75rem;
+    z-index: 100;
+    padding: 0.65rem 1rem;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 0.5rem;
+    transform: translateY(-200%);
+}
+
+.skip-to-content:focus {
+    transform: none;
+}
+
+:is(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--accent-vivid);
+    outline-offset: 3px;
+}
+
+#sideDrawer {
+    overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

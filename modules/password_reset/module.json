@@ -1,0 +1,19 @@
+{
+  "key": "password_reset",
+  "name": "Password Reset & OTP Recovery Hub",
+  "title": "بازیابی رمز عبور (OTP پیامک و جیمیل)",
+  "description": "ماژول بازیابی امن رمز عبور با کد یک‌بارمصرف (OTP)، با قابلیت انتخاب ارسال از طریق کاوه‌نگار (SMS) یا جیمیل (Gmail/SMTP) با قالب‌های متنی و ایمیلی قابل پیکربندی",
+  "version": "1.0.0",
+  "author": "Venux Core Ecosystem",
+  "icon": "key",
+  "category": "امنیت و احراز هویت",
+  "default_enabled": true,
+  "settings_url": "password_reset_settings.php",
+  "menu": {
+    "title": "تنظیمات بازیابی رمز عبور",
+    "url": "password_reset_settings.php",
+    "icon": "key",
+    "permission": "settings.manage",
+    "active_key": "password_reset_settings.php"
+  }
+}

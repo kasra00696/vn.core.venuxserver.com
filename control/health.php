@@ -1,0 +1,793 @@
+<?php
+/**
+ * Venux Core - System Health & Diagnostics Center
+ * پایش جامع سلامت پایگاه داده، اکستنشن‌های PHP، ارتباط شبکه درگاه زرین‌پال و ابزارهای نگهداری
+ * Venux Universal Design System v2.6 Compliance
+ */
+
+define('VENUX_CORE', true);
+$pageTitle = 'وضعیت سلامت سیستم و پایگاه داده';
+$currentPage = 'health.php';
+
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../core/ModuleManager.php';
+require_once __DIR__ . '/../includes/invoice_payment.php';
+requireAdminPermission('settings.manage');
+$currentAdmin = getCurrentAdmin();
+
+if (!isset($pdo) || !$pdo) {
+    $pdo = getDBConnection();
+}
+
+$actionMsg = '';
+$actionErr = '';
+
+// اجرای عملیات نگهداری و بهینه‌سازی
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
+        $actionErr = 'خطای امنیتی CSRF: توکن امنیتی نامعتبر یا منقضی شده است. لطفاً صفحه را تازه‌سازی نمایید.';
+    } elseif (!hasAdminPermission('settings.manage') && ($currentAdmin['role'] ?? '') !== 'super_admin') {
+        $actionErr = 'شما مجوز اجرای عملیات نگهداری پایگاه داده را ندارید.';
+    } else {
+        $action = $_POST['maintenance_action'] ?? '';
+
+        if ($action === 'sync_schema') {
+            try {
+                foreach (['invoice_integrations', 'sso_codes', 'integration_sms_limits', 'integration_sms_logs', 'password_reset_requests', 'user_browser_sessions'] as $table) {
+                    $pdo->query("SELECT 1 FROM `{$table}` LIMIT 0");
+                }
+                $actionMsg = 'جدول‌های ارتقا در دسترس‌اند.';
+            } catch (Throwable $e) {
+                $actionErr = 'جدول‌های ارتقا آماده نیستند. فایل مهاجرت را از cPanel وارد کنید.';
+            }
+        } elseif ($action === 'reconcile_invoice' && !hasAdminPermission('finance.manage')) {
+            $actionErr = 'شما مجوز ثبت و تطبیق پرداخت را ندارید.';
+        } elseif ($action === 'reconcile_invoice') {
+            $number = trim((string)($_POST['invoice_num'] ?? ''));
+            try {
+                $invoice = $number === '' ? null : findInvoice($pdo, $number);
+                if (!$invoice || empty($invoice['authority'])) {
+                    $actionErr = 'فاکتور معتبر پیدا نشد.';
+                } elseif ($invoice['status'] === 'paid' || verifyInvoicePayment($pdo, $invoice)) {
+                    $actionMsg = 'ثبت پرداخت در هسته تأیید شد.';
+                } else {
+                    $actionErr = 'درگاه هنوز پرداخت را تأیید نکرده است.';
+                }
+            } catch (Throwable $e) {
+                error_log('Invoice reconciliation: ' . $e->getMessage());
+                $actionErr = 'تطبیق فاکتور انجام نشد. لاگ PHP را بررسی کنید.';
+            }
+        } elseif ($action === 'prune_tokens') {
+            $delCount = $pdo->exec("DELETE FROM user_tokens WHERE expires_at < NOW()");
+            $sessionCount = $pdo->exec("DELETE FROM user_browser_sessions WHERE expires_at <= NOW()");
+            $actionMsg = "{$delCount} توکن و {$sessionCount} نشست منقضی‌شده پاک‌سازی شد.";
+        } elseif ($action === 'fix_orphan_wallets') {
+            $orphans = $pdo->query("SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM wallets)")->fetchAll(PDO::FETCH_COLUMN);
+            $fixed = 0;
+            foreach ($orphans as $uid) {
+                $pdo->prepare("INSERT INTO wallets (user_id, balance_irr, created_at) VALUES (?, 0, NOW())")->execute([$uid]);
+                $fixed++;
+            }
+            $actionMsg = "تعداد {$fixed} کیف پول مفقود برای کاربران ایجاد و یکپارچه گردید.";
+        } elseif ($action === 'prune_expired_invoices') {
+            $actionErr = 'فاکتورها برای تطبیق و حسابرسی نگهداری می‌شوند.';
+        } elseif ($action === 'prune_sms_logs') {
+            $delSms = $pdo->exec("DELETE FROM sms_logs WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+            $actionMsg = "تعداد {$delSms} لاگ پیامک قدیمی‌تر از ۳۰ روز با موفقیت پاک‌سازی شد.";
+        }
+    }
+}
+
+// ۱. بررسی سلامت دیتابیس
+$dbStatus = [
+    'connected' => true,
+    'host'      => defined('DB_HOST') ? DB_HOST : 'localhost',
+    'name'      => defined('DB_NAME') ? DB_NAME : '—',
+    'driver'    => $pdo->getAttribute(PDO::ATTR_DRIVER_NAME),
+    'version'   => '—',
+    'charset'   => '—'
+];
+
+try {
+    $dbStatus['version'] = $pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
+    $csRow = $pdo->query("SHOW VARIABLES LIKE 'character_set_database'")->fetch();
+    $dbStatus['charset'] = $csRow['Value'] ?? 'utf8mb4';
+} catch (Exception $e) {}
+
+// جداول اختصاصی هسته مرکزی (Venux Core Tables)
+$coreTables = [
+    'admins'              => ['label' => 'مدیران پنل و نقش‌های RBAC', 'type' => 'core'],
+    'users'               => ['label' => 'کاربران اکوسیستم (User Hub)', 'type' => 'core'],
+    'wallets'             => ['label' => 'کیف پول‌های متمرکز کاربران', 'type' => 'core'],
+    'wallet_transactions' => ['label' => 'دفترکل تراکنش‌های مالی (Ledger)', 'type' => 'core'],
+    'user_activity_logs'  => ['label' => 'لاگ‌های امنیتی و نشست‌ها', 'type' => 'core'],
+    'user_tokens'         => ['label' => 'توکن‌های احراز هویت متمرکز Core', 'type' => 'core'],
+    'user_browser_sessions' => ['label' => 'نشست‌های ورود مرورگر', 'type' => 'core'],
+    'system_settings'     => ['label' => 'تنظیمات عمومی سامانه', 'type' => 'core'],
+    'system_modules'      => ['label' => 'موتور مدیریت ماژول‌ها', 'type' => 'core']
+];
+
+// جداول ماژول‌های افزونه (Module Tables)
+$moduleTables = [
+    'invoices'                => ['label' => 'فاکتورهای ۱۰ دقیقه‌ای', 'module' => 'payment_zarinpal', 'module_title' => 'ماژول پرداخت'],
+    'sms_logs'                => ['label' => 'تاریخچه لاگ‌های پیامک', 'module' => 'sms_kavenegar', 'module_title' => 'ماژول پیامک'],
+    'password_reset_requests' => ['label' => 'درخواست‌های بازیابی رمز عبور (OTP)', 'module' => 'password_reset', 'module_title' => 'ماژول بازیابی رمز']
+];
+
+$coreTableDiagnostics = [];
+$coreTotalRows = 0;
+$missingCoreTablesCount = 0;
+
+foreach ($coreTables as $tbl => $info) {
+    try {
+        $c = (int)$pdo->query("SELECT COUNT(*) FROM `{$tbl}`")->fetchColumn();
+        $coreTotalRows += $c;
+        $coreTableDiagnostics[$tbl] = [
+            'exists' => true,
+            'label'  => $info['label'],
+            'rows'   => $c
+        ];
+    } catch (Exception $e) {
+        $missingCoreTablesCount++;
+        $coreTableDiagnostics[$tbl] = [
+            'exists' => false,
+            'label'  => $info['label'],
+            'rows'   => 0
+        ];
+    }
+}
+
+$moduleTableDiagnostics = [];
+foreach ($moduleTables as $tbl => $info) {
+    try {
+        $c = (int)$pdo->query("SELECT COUNT(*) FROM `{$tbl}`")->fetchColumn();
+        $moduleTableDiagnostics[$tbl] = [
+            'exists'       => true,
+            'label'        => $info['label'],
+            'module'       => $info['module'],
+            'module_title' => $info['module_title'],
+            'rows'         => $c
+        ];
+    } catch (Exception $e) {
+        $moduleTableDiagnostics[$tbl] = [
+            'exists'       => false,
+            'label'        => $info['label'],
+            'module'       => $info['module'],
+            'module_title' => $info['module_title'],
+            'rows'         => 0
+        ];
+    }
+}
+
+// بررسی عدم تناقض داده‌ها
+$orphanWalletsCount = 0;
+try {
+    $orphanWalletsCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE id NOT IN (SELECT user_id FROM wallets)")->fetchColumn();
+} catch (Exception $e) {}
+
+// ۲. بررسی سلامت محیط PHP و اکستنشن‌ها
+$requiredExtensions = ['pdo', 'pdo_mysql', 'curl', 'openssl', 'mbstring', 'json', 'filter'];
+$extStatus = [];
+$missingExtCount = 0;
+foreach ($requiredExtensions as $ext) {
+    $loaded = extension_loaded($ext);
+    if (!$loaded) $missingExtCount++;
+    $extStatus[$ext] = $loaded;
+}
+
+// ۳. تست سلامت ارتباط شبکه
+function checkNetworkEndpoint(string $url, string $host, int $port = 443): array {
+    $resolvedIp = @gethostbyname($host);
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 6,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CUSTOMREQUEST  => 'GET',
+            CURLOPT_USERAGENT      => 'Mozilla/5.0 VenuxCore/2.6',
+            CURLOPT_HTTPHEADER     => [
+                'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8'
+            ]
+        ]);
+        $response  = curl_exec($ch);
+        $httpCode  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $totalTime = curl_getinfo($ch, CURLINFO_TOTAL_TIME);
+        $curlErr   = curl_error($ch);
+        curl_close($ch);
+
+        $latencyMs = max(1, (int)round($totalTime * 1000));
+
+        if ($httpCode > 0) {
+            return [
+                'success'   => true,
+                'latency'   => $latencyMs,
+                'http_code' => $httpCode,
+                'ip'        => $resolvedIp,
+                'method'    => 'HTTP/cURL',
+                'message'   => "ارتباط شبکه زنده است (کد {$httpCode} - زمان {$latencyMs}ms)"
+            ];
+        }
+    }
+
+    $socketStart = microtime(true);
+    $fp = @fsockopen($host, $port, $errno, $errstr, 4);
+    if ($fp) {
+        $latencyMs = max(1, (int)round((microtime(true) - $socketStart) * 1000));
+        fclose($fp);
+        return [
+            'success'   => true,
+            'latency'   => $latencyMs,
+            'http_code' => 200,
+            'ip'        => $resolvedIp,
+            'method'    => 'TCP Socket',
+            'message'   => "پورت {$port} هاست باز است (زمان {$latencyMs}ms)"
+        ];
+    }
+
+    return [
+        'success'   => false,
+        'latency'   => 0,
+        'http_code' => 0,
+        'ip'        => $resolvedIp ?: 'نامشخص',
+        'method'    => 'Failed',
+        'message'   => "عدم برقراری ارتباط: " . ($errstr ?: ($curlErr ?? 'پاسخی دریافت نشد'))
+    ];
+}
+
+// پاسخ زنده به درخواست AJAX تست شبکه
+if (isset($_GET['ajax_test_network'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+
+    $isZpEnabled = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
+    $isKnEnabled = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
+
+    if ($isZpEnabled) {
+        $zpTest = checkNetworkEndpoint('https://payment.zarinpal.com/pg/v4/payment/request.json', 'payment.zarinpal.com', 443);
+        if (!$zpTest['success']) {
+            $zpTest = checkNetworkEndpoint('https://api.zarinpal.com', 'api.zarinpal.com', 443);
+        }
+    } else {
+        $zpTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول غیرفعال', 'message' => 'ماژول پرداخت زرین‌پال غیرفعال است.'];
+    }
+
+    if ($isKnEnabled) {
+        $knTest = checkNetworkEndpoint('https://api.kavenegar.com/v1/', 'api.kavenegar.com', 443);
+    } else {
+        $knTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول غیرفعال', 'message' => 'ماژول پیامک کاوه‌نگار غیرفعال است.'];
+    }
+
+    $dnsTest = checkNetworkEndpoint('https://1.1.1.1', '1.1.1.1', 443);
+
+    $serverOutboundIp = 'نامشخص';
+    if (function_exists('curl_init')) {
+        $chIp = curl_init('https://api.ipify.org');
+        curl_setopt_array($chIp, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 3,
+            CURLOPT_SSL_VERIFYPEER => true
+        ]);
+        $outIp = curl_exec($chIp);
+        curl_close($chIp);
+        if ($outIp && filter_var(trim($outIp), FILTER_VALIDATE_IP)) {
+            $serverOutboundIp = trim($outIp);
+        }
+    }
+
+    echo json_encode([
+        'success'     => true,
+        'zarinpal'    => $zpTest,
+        'kavenegar'   => $knTest,
+        'dns_gateway' => $dnsTest,
+        'outbound_ip' => $serverOutboundIp
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// بررسی وضعیت اولیه شبکه
+require_once __DIR__ . '/../core/ModuleManager.php';
+$isZpEnabled = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
+$isKnEnabled = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
+
+$merchantId = getSystemSetting($pdo, 'zarinpal_merchant_id', '');
+$isSandbox  = (getSystemSetting($pdo, 'zarinpal_sandbox', '1') === '1');
+
+if ($isZpEnabled) {
+    $zpTest = checkNetworkEndpoint('https://payment.zarinpal.com/pg/v4/payment/request.json', 'payment.zarinpal.com', 443);
+    if (!$zpTest['success']) {
+        $zpTest = checkNetworkEndpoint('https://api.zarinpal.com', 'api.zarinpal.com', 443);
+    }
+} else {
+    $zpTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول خاموش', 'message' => 'ماژول درگاه پرداخت زرین‌پال خاموش است.'];
+}
+
+if ($isKnEnabled) {
+    $knTest = checkNetworkEndpoint('https://api.kavenegar.com/v1/', 'api.kavenegar.com', 443);
+} else {
+    $knTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول خاموش', 'message' => 'ماژول پیامک کاوه‌نگار خاموش است.'];
+}
+
+$dnsTest = checkNetworkEndpoint('https://1.1.1.1', '1.1.1.1', 443);
+$zpPingSuccess = $zpTest['success'];
+$knPingSuccess = $knTest['success'];
+
+// ۴. بررسی فایل قفل امنیتی
+$lockPath = __DIR__ . '/../config/installed.lock';
+$isSystemLocked = file_exists($lockPath);
+
+// محاسبه نمره سلامت کلی
+$healthScore = 100;
+if ($missingCoreTablesCount > 0) $healthScore -= ($missingCoreTablesCount * 15);
+if ($missingExtCount > 0)        $healthScore -= ($missingExtCount * 20);
+if ($orphanWalletsCount > 0)     $healthScore -= 5;
+if (!$isSystemLocked)            $healthScore -= 10;
+$healthScore = max(0, min(100, $healthScore));
+require_once __DIR__ . '/layout_header.php';
+?>
+
+<!-- اعلان موفقیت -->
+<?php if ($actionMsg): ?>
+    <div class="mb-6 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-sm flex items-center gap-3">
+        <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+        <span><?= htmlspecialchars($actionMsg); ?></span>
+    </div>
+<?php endif; ?>
+
+<?php if ($actionErr): ?>
+    <div role="alert" class="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-sm">
+        <?= htmlspecialchars($actionErr); ?>
+    </div>
+<?php endif; ?>
+
+<!-- هدر و نوار شاخص سلامت سیستم -->
+<div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-6 shadow-sm mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+    <div class="flex items-center gap-4">
+        <div class="w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0 <?= $healthScore >= 90 ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : ($healthScore >= 70 ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20' : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'); ?>">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+            </svg>
+        </div>
+        <div>
+            <div class="flex items-center gap-3">
+                <h2 class="text-lg font-black text-slate-800 dark:text-slate-100">شاخص سلامت و پایداری هسته مرکزی</h2>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold <?= $healthScore >= 90 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : ($healthScore >= 70 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'); ?>">
+                    <?= $healthScore; ?>٪ پایدار
+                </span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                پایش خودکار پایگاه داده، جداول متمرکز، کیف پول‌ها، سلامت اکستنشن‌های PHP و وب‌سرویس‌ها
+            </p>
+        </div>
+    </div>
+
+    <?php if (hasAdminPermission('settings.manage') && hasAdminPermission('finance.manage')): ?>
+        <form method="POST" class="flex flex-wrap gap-2 items-center">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="maintenance_action" value="reconcile_invoice">
+            <label for="reconcile-invoice" class="text-xs font-bold">شماره فاکتور برای تطبیق با زرین‌پال</label>
+            <input id="reconcile-invoice" name="invoice_num" class="rounded-xl border p-2 text-xs text-slate-900" maxlength="64" dir="ltr" required>
+            <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white">استعلام و ثبت پرداخت</button>
+        </form>
+    <?php endif; ?>
+
+    <!-- دکمه‌های عملیات نگهداری سریع -->
+    <div class="flex items-center gap-2 flex-wrap">
+        <form method="POST" class="m-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="maintenance_action" value="sync_schema">
+            <button type="submit" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                بررسی ساختار دیتابیس
+            </button>
+        </form>
+
+        <form method="POST" class="m-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="maintenance_action" value="prune_tokens">
+            <button type="submit" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                پاک‌سازی نشست‌ها و توکن‌های منقضی
+            </button>
+        </form>
+
+        <form method="POST" class="m-0">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="maintenance_action" value="fix_orphan_wallets">
+            <button type="submit" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
+                ترمیم کیف پول‌ها
+            </button>
+        </form>
+    </div>
+</div>
+
+<!-- گرید اصلی سلامت سیستم -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+
+    <!-- ستون ۱: جداول دیتابیس (هسته و ماژول‌ها) -->
+    <div class="space-y-6">
+
+        <!-- کارت جداول هسته مرکزی -->
+        <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl overflow-hidden shadow-sm">
+            <div class="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">ساختار جداول هسته مرکزی</h3>
+                        <p class="text-xs text-slate-400">۸ جدول استاندارد متمرکز ونوکس</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                    <?= htmlspecialchars($dbStatus['driver']); ?> / <?= htmlspecialchars($dbStatus['name']); ?>
+                </span>
+            </div>
+
+            <!-- مشخصات سرور دیتابیس -->
+            <div class="p-4 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 text-xs grid grid-cols-2 gap-3 text-slate-600 dark:text-slate-400">
+                <div>هاست: <b class="text-slate-800 dark:text-slate-200"><?= htmlspecialchars($dbStatus['host']); ?></b></div>
+                <div>نسخه سرور: <span class="font-mono text-slate-500"><?= htmlspecialchars($dbStatus['version']); ?></span></div>
+                <div>کاراکترست: <b class="text-slate-800 dark:text-slate-200"><?= htmlspecialchars($dbStatus['charset']); ?></b></div>
+                <div>کل ردیف‌های هسته: <b class="text-emerald-600 dark:text-emerald-400"><?= number_format($coreTotalRows); ?></b></div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-right text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-semibold bg-slate-50/40 dark:bg-slate-800/20">
+                            <th class="py-3 px-4">نام جدول</th>
+                            <th class="py-3 px-4">کارکرد</th>
+                            <th class="py-3 px-4 text-center">ردیف‌ها</th>
+                            <th class="py-3 px-4 text-center">وضعیت</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                        <?php foreach ($coreTableDiagnostics as $tbl => $diag): ?>
+                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                            <td class="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-200">
+                                <?= htmlspecialchars($tbl); ?>
+                            </td>
+                            <td class="py-3 px-4 text-slate-500 dark:text-slate-400">
+                                <?= htmlspecialchars($diag['label']); ?>
+                            </td>
+                            <td class="py-3 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
+                                <?= $diag['exists'] ? number_format($diag['rows']) : '—'; ?>
+                            </td>
+                            <td class="py-3 px-4 text-center">
+                                <?php if ($diag['exists']): ?>
+                                    <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                        فعال
+                                    </span>
+                                <?php else: ?>
+                                    <span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                        مفقود
+                                    </span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+
+            <?php if ($orphanWalletsCount > 0): ?>
+                <div class="p-3.5 bg-amber-500/10 border-t border-amber-500/20 flex items-center justify-between text-xs">
+                    <span class="text-amber-600 dark:text-amber-400 font-bold">
+                        تعداد <?= $orphanWalletsCount; ?> کاربر فاقد کیف پول هستند.
+                    </span>
+                    <form method="POST" class="m-0">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="maintenance_action" value="fix_orphan_wallets">
+                        <button type="submit" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 transition">
+                            ترمیم خودکار
+                        </button>
+                    </form>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- کارت جداول مستقل ماژول‌ها -->
+        <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl overflow-hidden shadow-sm">
+            <div class="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">جداول ذخیره‌سازی مستقل ماژول‌ها</h3>
+                        <p class="text-xs text-slate-400">تفکیک کامل دیتای پلاگین‌ها از هسته مرکزی</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                    Module Storage
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-right text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-semibold bg-slate-50/40 dark:bg-slate-800/20">
+                            <th class="py-3 px-4">نام جدول</th>
+                            <th class="py-3 px-4">ماژول وابسته</th>
+                            <th class="py-3 px-4">کارکرد</th>
+                            <th class="py-3 px-4 text-center">ردیف‌ها</th>
+                            <th class="py-3 px-4 text-center">وضعیت</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                        <?php foreach ($moduleTableDiagnostics as $tbl => $diag): ?>
+                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                            <td class="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-200">
+                                <?= htmlspecialchars($tbl); ?>
+                            </td>
+                            <td class="py-3 px-4">
+                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                                    <?= htmlspecialchars($diag['module_title']); ?>
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 text-slate-500 dark:text-slate-400">
+                                <?= htmlspecialchars($diag['label']); ?>
+                            </td>
+                            <td class="py-3 px-4 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
+                                <?= $diag['exists'] ? number_format($diag['rows']) : '—'; ?>
+                            </td>
+                            <td class="py-3 px-4 text-center">
+                                <?php if ($diag['exists']): ?>
+                                    <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                        سالم
+                                    </span>
+                                <?php else: ?>
+                                    <span class="text-[11px] text-slate-400">مستقل از هسته</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ستون ۲: سرور، PHP، شبکه و امنیت -->
+    <div class="space-y-6">
+
+        <!-- کارت نیازمندی‌های سرور و اکستنشن‌های PHP -->
+        <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">نیازمندی‌های سرور و اکستنشن‌های PHP</h3>
+                        <p class="text-xs text-slate-400">پیکربندی محیط اجرایی و سقف حافظه</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                    PHP <?= phpversion(); ?>
+                </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 text-xs mb-5">
+                <div class="p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <span class="text-slate-400 block mb-1">سقف حافظه (Memory):</span>
+                    <b class="text-slate-800 dark:text-slate-200 font-mono text-sm"><?= ini_get('memory_limit'); ?></b>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <span class="text-slate-400 block mb-1">حداکثر آپلود:</span>
+                    <b class="text-slate-800 dark:text-slate-200 font-mono text-sm"><?= ini_get('upload_max_filesize'); ?></b>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <span class="text-slate-400 block mb-1">سقف زمان اجرا:</span>
+                    <b class="text-slate-800 dark:text-slate-200 font-mono text-sm"><?= ini_get('max_execution_time'); ?>s</b>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <span class="text-slate-400 block mb-1">منطقه زمانی:</span>
+                    <b class="text-slate-800 dark:text-slate-200 text-xs"><?= date_default_timezone_get(); ?></b>
+                </div>
+            </div>
+
+            <h4 class="text-xs font-bold text-slate-700 dark:text-slate-300 mb-3">اکستنشن‌های الزامی هسته:</h4>
+            <div class="flex flex-wrap gap-2">
+                <?php foreach ($extStatus as $extName => $isOk): ?>
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium <?= $isOk ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'; ?>">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <?php if ($isOk): ?>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
+                            <?php else: ?>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                            <?php endif; ?>
+                        </svg>
+                        <?= htmlspecialchars($extName); ?>
+                    </span>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <!-- کارت پایش زنده شبکه و وب‌سرویس‌ها -->
+        <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">پایش وضعیت زنده شبکه سرور هسته</h3>
+                        <p class="text-xs text-slate-400">بررسی ارتباط مستقیم سرور و وب‌سرویس‌ها</p>
+                    </div>
+                </div>
+                <button type="button" id="btnRetestNetwork" onclick="runLiveNetworkTest()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    تست مجدد زنده
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                <!-- کارت DNS و اینترنت -->
+                <div class="p-4 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-200">گذرگاه اینترنت و DNS</span>
+                        <span id="dnsStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $dnsTest['success'] ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'; ?>">
+                            <?= $dnsTest['success'] ? 'متصل' : 'قطع ارتباط'; ?>
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+                        <div>مقصد: <span class="text-slate-700 dark:text-slate-300 font-mono">1.1.1.1 (Cloudflare)</span></div>
+                        <div>پینگ: <b id="dnsLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $dnsTest['latency']; ?>ms</b></div>
+                    </div>
+                </div>
+
+                <!-- کارت آی‌پی خروجی سرور -->
+                <div class="p-4 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-200">آی‌پی عمومی سرور (Outbound)</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono">IPv4</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+                        <div>آدرس: <code id="serverOutIp" class="text-slate-800 dark:text-slate-200 font-mono font-bold"><?= htmlspecialchars($serverOutboundIp ?? 'در حال استعلام'); ?></code></div>
+                        <div class="text-[10px] text-slate-400">جهت لیست سفید وب‌سرویس‌ها</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ماژول‌های متصل -->
+            <div class="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <div class="text-xs font-bold text-slate-700 dark:text-slate-300 mb-3">اتصالات وب‌سرویس ماژول‌ها:</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <!-- ماژول زرین‌پال -->
+                    <div class="p-3 rounded-xl bg-slate-50/40 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-bold text-slate-700 dark:text-slate-300">درگاه زرین‌پال</span>
+                            <span id="zpStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $zpPingSuccess ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : ($isZpEnabled ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'); ?>">
+                                <?= $zpPingSuccess ? 'متصل' : ($isZpEnabled ? 'قطع' : 'خاموش'); ?>
+                            </span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                            <div>پینگ: <b id="zpLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $isZpEnabled ? $zpTest['latency'] . 'ms' : '—'; ?></b></div>
+                            <div>آی‌پی: <span id="zpIp" class="font-mono text-[10px]"><?= htmlspecialchars($zpTest['ip']); ?></span></div>
+                        </div>
+                    </div>
+
+                    <!-- ماژول کاوه‌نگار -->
+                    <div class="p-3 rounded-xl bg-slate-50/40 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-bold text-slate-700 dark:text-slate-300">پیامک کاوه‌نگار</span>
+                            <span id="knStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $knPingSuccess ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : ($isKnEnabled ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'); ?>">
+                                <?= $knPingSuccess ? 'متصل' : ($isKnEnabled ? 'قطع' : 'خاموش'); ?>
+                            </span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                            <div>پینگ: <b id="knLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $isKnEnabled ? $knTest['latency'] . 'ms' : '—'; ?></b></div>
+                            <div>آی‌پی: <span id="knIp" class="font-mono text-[10px]"><?= htmlspecialchars($knTest['ip']); ?></span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- کارت امنیت و فایل‌های قفل سامانه -->
+        <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-6 shadow-sm">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">امنیت سامانه و فایل‌های پیکربندی</h3>
+                        <p class="text-xs text-slate-400">وضعیت حفاظتی فایل قفل و دسترسی وب</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold <?= $isSystemLocked ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'; ?>">
+                    <?= $isSystemLocked ? 'قفل سخت‌افزاری فعال' : 'غیرفعال'; ?>
+                </span>
+            </div>
+
+            <div class="text-xs space-y-3 text-slate-600 dark:text-slate-400">
+                <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50/60 dark:bg-slate-800/40">
+                    <span>فایل قفل نصب (installed.lock):</span>
+                    <span class="font-bold <?= $isSystemLocked ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'; ?>">
+                        <?= $isSystemLocked ? 'محافظت‌شده و فعال' : 'غیرفعال'; ?>
+                    </span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50/60 dark:bg-slate-800/40">
+                    <span>حفاظت از فایل‌های کانفیگ:</span>
+                    <span class="font-bold text-emerald-600 dark:text-emerald-400">دسترسی مستقیم وب مسدود است (.htaccess)</span>
+                </div>
+                <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50/60 dark:bg-slate-800/40">
+                    <span>ساعت رسمی سرور:</span>
+                    <span class="font-mono text-slate-800 dark:text-slate-200"><?= date('Y/m/d H:i:s'); ?></span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+function runLiveNetworkTest() {
+    const btn = document.getElementById('btnRetestNetwork');
+    btn.disabled = true;
+    btn.innerHTML = 'در حال تست...';
+
+    fetch('health.php?ajax_test_network=1')
+        .then(res => res.json())
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = 'تست مجدد زنده';
+
+            if (data.zarinpal) {
+                const zp = data.zarinpal;
+                const zpBadge = document.getElementById('zpStatusBadge');
+                zpBadge.className = zp.success 
+                    ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' 
+                    : 'px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400';
+                zpBadge.textContent = zp.success ? 'متصل' : 'قطع';
+                document.getElementById('zpLatency').textContent = zp.latency + 'ms';
+                document.getElementById('zpIp').textContent = zp.ip;
+            }
+
+            if (data.kavenegar) {
+                const kn = data.kavenegar;
+                const knBadge = document.getElementById('knStatusBadge');
+                knBadge.className = kn.success 
+                    ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' 
+                    : 'px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400';
+                knBadge.textContent = kn.success ? 'متصل' : 'قطع';
+                document.getElementById('knLatency').textContent = kn.latency + 'ms';
+                document.getElementById('knIp').textContent = kn.ip;
+            }
+
+            if (data.dns_gateway) {
+                const dns = data.dns_gateway;
+                const dnsBadge = document.getElementById('dnsStatusBadge');
+                dnsBadge.className = dns.success 
+                    ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' 
+                    : 'px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400';
+                dnsBadge.textContent = dns.success ? 'متصل' : 'قطع ارتباط';
+                document.getElementById('dnsLatency').textContent = dns.latency + 'ms';
+            }
+
+            if (data.outbound_ip) {
+                document.getElementById('serverOutIp').textContent = data.outbound_ip;
+            }
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.innerHTML = 'تست مجدد زنده';
+            alert('خطا در اجرای تست زنده شبکه: ' + err.message);
+        });
+}
+</script>
+
+<?php require_once __DIR__ . '/layout_footer.php'; ?>

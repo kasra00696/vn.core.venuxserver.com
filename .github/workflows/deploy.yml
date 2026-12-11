@@ -1,0 +1,53 @@
+name: Deploy Core
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: core-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.CPANEL_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          test -n "$DEPLOY_KEY"
+          test -n "$KNOWN_HOSTS"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy tracked application files
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+        run: |
+          set -eu
+          test -n "$SSH_HOST"
+          test -n "$SSH_PORT"
+          test -n "$SSH_USER"
+          git archive HEAD | tar -x -C "$(mkdir -p /tmp/core-release && printf /tmp/core-release)"
+          rsync -rltz --safe-links --delay-updates \
+            --exclude='.git*' --exclude='.env*' --exclude='*.local.php' \
+            --exclude='*.example.php' --exclude='database_credentials.php' \
+            --exclude='installed.lock' --exclude='modules_status.json' \
+            --exclude='uploads/' --exclude='cache/' --exclude='tmp/' \
+            --exclude='logs/' --exclude='*.log' --exclude='*.sql' \
+            --exclude='*.zip' --exclude='docs/' --exclude='*.md' \
+            --exclude='setup.php' --exclude='.htaccess' \
+            -e "ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes" \
+            /tmp/core-release/ "$SSH_USER@$SSH_HOST:/home/venuxserver/public_html/core.venuxserver.com/"
+      - name: Check login page
+        run: curl --fail --silent --show-error --retry 2 https://core.venuxserver.com/user_login.php -o /dev/null

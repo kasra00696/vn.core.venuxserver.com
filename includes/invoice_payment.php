@@ -1,0 +1,157 @@
+<?php
+
+if (!defined('VENUX_CORE')) {
+    exit;
+}
+
+require_once __DIR__ . '/client_auth.php';
+require_once __DIR__ . '/zarinpal.php';
+
+function findInvoice(PDO $pdo, string $invoiceNum, string $authority = ''): ?array
+{
+    $lookup = $invoiceNum !== '' ? 'i.invoice_num' : 'i.authority';
+    $stmt = $pdo->prepare("
+        SELECT i.*, m.payment_kind, m.merchant_id, m.sandbox,
+               (i.expires_at <= NOW()) AS checkout_expired
+        FROM invoices i LEFT JOIN invoice_integrations m ON m.invoice_id = i.id
+        WHERE {$lookup} = ? LIMIT 1
+    ");
+    $stmt->execute([$invoiceNum !== '' ? $invoiceNum : $authority]);
+    $invoice = $stmt->fetch();
+    return $invoice ?: null;
+}
+
+function invoiceStatus(array $invoice): string
+{
+    if ($invoice['status'] === 'pending' && !empty($invoice['checkout_expired'])) {
+        return 'expired';
+    }
+    return $invoice['status'];
+}
+
+function invoiceGatewayUrl(array $invoice, PDO $pdo): string
+{
+    $sandbox = $invoice['sandbox'] === null
+        ? getSystemSetting($pdo, 'zarinpal_sandbox', '0') === '1' : (bool)$invoice['sandbox'];
+    $host = $sandbox ? 'sandbox.zarinpal.com' : 'payment.zarinpal.com';
+    return "https://{$host}/pg/StartPay/" . rawurlencode($invoice['authority']);
+}
+
+function invoiceReturn(array $invoice, string $status): void
+{
+    $client = integrationClients()[$invoice['client_id']] ?? [];
+    if (integrationCallbackAllowed($client, 'payment_callbacks', $invoice['callback_url'])) {
+        integrationRedirect($invoice['callback_url'], [
+            'status' => $status,
+            'invoice_num' => $invoice['invoice_num'],
+            'ref_id' => $status === 'success' ? $invoice['payment_ref_id'] : null,
+            'order_id' => $invoice['client_order_id'],
+            'amount' => $invoice['amount_irr'],
+        ]);
+    }
+
+    header('Cache-Control: no-store');
+    header('Content-Type: text/plain; charset=utf-8');
+    echo [
+        'success' => 'پرداخت ثبت شد.',
+        'expired' => 'مهلت شروع پرداخت به پایان رسیده است.',
+        'pending' => 'ثبت پرداخت هنوز تأیید نشده است. همین فاکتور را پیگیری کنید.',
+        'failed' => 'پرداخت تأیید نشد.',
+    ][$status];
+    exit;
+}
+
+function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
+{
+    $merchant = $invoice['merchant_id'] ?? getSystemSetting($pdo, 'zarinpal_merchant_id', '');
+    $sandbox = $invoice['sandbox'] === null
+        ? getSystemSetting($pdo, 'zarinpal_sandbox', '0') === '1' : (bool)$invoice['sandbox'];
+    $result = verifyZarinPalPayment($merchant, (int)$invoice['amount_irr'], $invoice['authority'], $sandbox);
+    if (!$result['success'] || $result['ref_id'] === '') {
+        return null;
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM invoices WHERE id = ? FOR UPDATE');
+        $stmt->execute([$invoice['id']]);
+        $current = $stmt->fetch();
+        if (!$current || $current['authority'] !== $invoice['authority']) {
+            throw new RuntimeException('Invoice disappeared or its gateway authority changed.');
+        }
+        if ($current['status'] === 'paid') {
+            $pdo->commit();
+            return $current;
+        }
+
+        $userId = (int)$current['user_id'];
+        $alreadyRecorded = false;
+        if ($userId > 0) {
+            $kind = $invoice['payment_kind'];
+            // Legacy invoices retain the classification in effect when issued.
+            if ($kind === null) {
+                $kind = str_contains($current['client_id'], 'topup')
+                    || str_contains($current['client_order_id'] ?? '', 'TOPUP')
+                    || str_contains($current['description'], 'شارژ') ? 'wallet_topup' : 'order';
+            }
+            $delta = $kind === 'wallet_topup' ? (int)$current['amount_irr'] : 0;
+            $pdo->prepare('INSERT INTO wallets (user_id, balance_irr) VALUES (?, 0) ON DUPLICATE KEY UPDATE user_id = user_id')
+                ->execute([$userId]);
+            $wallet = $pdo->prepare('SELECT id, balance_irr FROM wallets WHERE user_id = ? FOR UPDATE');
+            $wallet->execute([$userId]);
+            $row = $wallet->fetch();
+            // Older versions could overwrite the invoice status after committing the ledger.
+            $entry = $pdo->prepare('SELECT 1 FROM wallet_transactions WHERE wallet_id = ? AND authority_code = ? LIMIT 1');
+            $entry->execute([$row['id'], $current['authority']]);
+            $alreadyRecorded = (bool)$entry->fetchColumn();
+            if (!$alreadyRecorded) {
+                $balance = (int)$row['balance_irr'];
+                if ($delta > 0) {
+                    if ($delta > PHP_INT_MAX - $balance) {
+                        throw new OverflowException('Wallet balance exceeds the supported range.');
+                    }
+                    $balance += $delta;
+                    $pdo->prepare('UPDATE wallets SET balance_irr = ? WHERE id = ?')->execute([$balance, $row['id']]);
+                }
+
+                $pdo->prepare('INSERT INTO wallet_transactions
+                    (wallet_id, amount, balance_after, type, service_source, reference_id, authority_code, description)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([
+                        $row['id'], $delta, $balance, $delta > 0 ? 'gateway_deposit' : 'service_purchase',
+                        $current['client_id'], $result['ref_id'], $current['authority'], $current['description'],
+                    ]);
+            }
+        }
+
+        $pdo->prepare("UPDATE invoices SET status = 'paid', payment_ref_id = ?, card_pan = COALESCE(?, card_pan), paid_at = COALESCE(paid_at, NOW()) WHERE id = ?")
+            ->execute([$result['ref_id'], $result['card_pan'], $current['id']]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    $current['status'] = 'paid';
+    $current['payment_ref_id'] = $result['ref_id'];
+    if ($alreadyRecorded) {
+        return $current;
+    }
+    if ($userId > 0) {
+        logUserActivity($pdo, $userId, 'payment_success', 'success', 'پرداخت فاکتور ' . $current['invoice_num'] . ' ثبت شد.');
+    }
+    try {
+        VenuxModuleManager::triggerHook('on_payment_success', [
+            'invoice' => $current,
+            'invoice_num' => $current['invoice_num'],
+            'amount_irr' => (int)$current['amount_irr'],
+            'ref_id' => $result['ref_id'],
+            'user_id' => $userId,
+        ]);
+    } catch (Throwable $e) {
+        error_log('Payment notification failed for invoice ' . $current['invoice_num']);
+    }
+    return $current;
+}

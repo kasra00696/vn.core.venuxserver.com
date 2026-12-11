@@ -1,0 +1,19 @@
+{
+  "key": "sms_kavenegar",
+  "name": "Kavenegar SMS Gateway & OTP Service",
+  "title": "وب‌سرویس پیامک کاوه‌نگار",
+  "description": "ماژول ارسال پیامک متنی، اعتبارسنجی با الگو (Lookup / OTP بدون بلک‌لیست)، استعلام مانده اعتبار و ثبت دفترکل لاگ‌ها",
+  "version": "1.2.0",
+  "author": "Venux Core Ecosystem",
+  "icon": "message-square",
+  "category": "اطلاع‌رسانی و پیامک",
+  "default_enabled": true,
+  "settings_url": "sms.php",
+  "menu": {
+    "title": "پیامک و اطلاع‌رسانی (کاوه‌نگار)",
+    "url": "sms.php",
+    "icon": "message-square",
+    "permission": "sms.view",
+    "active_key": "sms.php"
+  }
+}

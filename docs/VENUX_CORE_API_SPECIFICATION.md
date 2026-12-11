@@ -1,0 +1,440 @@
+# کتابچه راهنمای جامع مستندات فنی و APIهای اکوسیستم ونوکس
+## Venux Core REST API & Integration Specification v2.0
+> **مخاطب سند:** توسعه‌دهندگان نرم‌افزار، مهندسان فرانت‌اند و بک‌اند، و **مدل‌های هوش مصنوعی (AI Agents & LLMs)** جهت یکپارچه‌سازی و درک ساختار وب‌سرویس‌ها بدون ابهام.
+
+---
+
+## ۱. معرفی و معماری ارتباطی (System Overview)
+
+اکوسیستم متمرکز **Venux Core** به عنوان فراهم‌کننده هویت (Identity Provider - IdP)، بانک مرکزی کیف پول‌ها، و دروازه مدیریت ماژول‌ها عمل می‌کند. تمامی سرویس‌های اکوسیستم (مانند سرورهای بازی، فروشگاه‌ها، سامانه‌های پشتیبانی و وب‌سایت‌های خارجی) برای احراز هویت، صدور فاکتور و شارژ کیف پول از این هسته استفاده می‌کنند.
+
+### مشخصات پایه اتصال:
+* **آدرس پایه در سرور اصلی (Base URL):** `https://core.venuxserver.com`
+* **فرمت تبادل داده:** `application/json; charset=utf-8`
+* **پروتکل ارتباطی:** HTTPS (TLS 1.2 / 1.3)
+* درخواست‌های احراز هویت کاربر می‌توانند از مرورگر ارسال شوند. درخواست‌های دارای اعتبارنامه سرویس باید از سرور پذیرنده ارسال شوند.
+* برای احراز هویت کاربر، هدر `Authorization: Bearer <CORE_ACCESS_TOKEN>` را بفرستید.
+
+```
++---------------------+         +---------------------+         +---------------------+
+|   سایت / اپلیکیشن    | <=====> |   هسته مرکزی ونوکس   | <=====> |  درگاه بانکی شاپرک  |
+|  (Client / TestCore)|  HTTPS  |     (Venux Core)    |  REST   |      (زرین‌پال)      |
++---------------------+         +---------------------+         +---------------------+
+```
+
+---
+
+## ۲. هدرهای استاندارد درخواست (Standard HTTP Headers)
+
+برای عملیات کاربر، هدرهای زیر را به‌کار ببرید:
+
+```http
+Content-Type: application/json
+Accept: application/json
+Authorization: Bearer <CORE_ACCESS_TOKEN>
+User-Agent: VenuxClient/2.0
+```
+
+سرویس‌های ثبت‌شده برای عملیات سروربه‌سرور از `Authorization: Service <client_id>:<key>` استفاده می‌کنند. کلید خام ۳۲ بایت تصادفی با نمایش هگزادسیمال ۶۴ کاراکتری است. مقدار `key_hash` در فایل تنظیمات، SHA-256 رشته هگزادسیمال کلید است.
+
+---
+
+## ۳. فهرست کامل اندپوینت‌های هسته مرکزی (Venux Core Pure APIs)
+
+این اندپوینت‌ها متعلق به **هسته اصلی (Core)** بوده و همواره فعال هستند (بدون وابستگی به هیچ رابط گرافیکی).
+
+### ۳.۱. ثبت‌نام کاربر جدید (User Registration)
+* **مسیر (Endpoint):** `POST /api/auth.php?action=register` یا `POST /register.php` (با هدر JSON)
+* **توضیحات:** ثبت کاربر در User Hub، ساخت خودکار کیف پول اختصاصی با موجودی صفر ریال، استخراج خودکار آی‌پی، مرورگر و سیستم‌عامل کاربر، و صدور توکن متمرکز.
+
+#### بدنه ورودی (Request Body Schema):
+| فیلد | نوع | الزامی؟ | توضیحات |
+| :--- | :--- | :--- | :--- |
+| `username` | string | بله | نام کاربری یکتا (حداقل ۳ کاراکتر، حروف انگلیسی و عدد) |
+| `password` | string | بله | رمز عبور کاربر (حداقل ۶ کاراکتر) |
+| `display_name` | string | خیر | نام نمایشی کاربر (پیش‌فرض: همان username) |
+| `phone` | string | خیر | شماره موبایل ۱۱ رقمی (مثال: `09123456789`) |
+| `email` | string | خیر | آدرس ایمیل معتبر کاربر |
+
+#### نمونه بدنه ارسالی (JSON Request):
+```json
+{
+  "username": "gamer_ali",
+  "password": "StrongPassword123!",
+  "display_name": "علی رضایی",
+  "phone": "09121112233",
+  "email": "ali@example.com"
+}
+```
+
+#### نمونه پاسخ موفق (Success 200 OK):
+```json
+{
+  "success": true,
+  "message": "حساب کاربری با موفقیت در هسته مرکزی ایجاد شد.",
+  "user": {
+    "id": 15,
+    "uuid": "4f9b2c1a-8e2d-4f11-9a3b-7e6d5c4b3a21",
+    "username": "gamer_ali",
+    "display_name": "علی رضایی",
+    "phone": "09121112233",
+    "email": "ali@example.com",
+    "is_verified": 0,
+    "status": "active"
+  },
+  "token_data": {
+    "token": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+    "token_type": "bearer",
+    "expires_at": "2027-11-13 18:00:00"
+  }
+}
+```
+
+---
+
+### ۳.۲. ورود به حساب کاربری (User Login)
+* **مسیر (Endpoint):** `POST /api/auth.php?action=login` یا `POST /user_login.php` (با هدر JSON)
+* **توضیحات:** اعتبارسنجی رمز عبور هش‌شده (Bcrypt)، ثبت لاگ نشست امنیتی و صدور توکن دسترسی معتبر ۳۰ روزه.
+
+#### بدنه ورودی (Request Body Schema):
+| فیلد | نوع | الزامی؟ | توضیحات |
+| :--- | :--- | :--- | :--- |
+| `identifier` | string | بله | نام کاربری، ایمیل یا شماره موبایل کاربر |
+| `password` | string | بله | رمز عبور کاربر |
+
+#### نمونه بدنه ارسالی:
+```json
+{
+  "identifier": "gamer_ali",
+  "password": "StrongPassword123!"
+}
+```
+
+#### نمونه پاسخ موفق:
+```json
+{
+  "success": true,
+  "message": "ورود با موفقیت انجام شد.",
+  "user": {
+    "id": 15,
+    "uuid": "4f9b2c1a-8e2d-4f11-9a3b-7e6d5c4b3a21",
+    "username": "gamer_ali",
+    "display_name": "علی رضایی",
+    "phone": "09121112233",
+    "email": "ali@example.com",
+    "is_verified": 0,
+    "status": "active"
+  },
+  "token_data": {
+    "token": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+    "token_type": "bearer",
+    "expires_at": "2027-11-13 18:00:00"
+  }
+}
+```
+
+---
+
+### ۳.۳. استعلام و اعتبارسنجی توکن (Verify Token & User Identity)
+* **مسیر (Endpoint):** `POST /api/auth.php?action=verify_token`
+* **توضیحات:** سرویس‌های خارجی پس از دریافت توکن از کلاینت، با فراخوانی این اندپوینت اصالت توکن، مشخصات کاربر، وضعیت وریفای و مانده لحظه‌ای کیف پول را استعلام می‌کنند.
+
+#### نمونه درخواست:
+```json
+{
+  "token": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+}
+```
+
+#### نمونه پاسخ موفق:
+```json
+{
+  "success": true,
+  "user": {
+    "id": 15,
+    "uuid": "4f9b2c1a-8e2d-4f11-9a3b-7e6d5c4b3a21",
+    "username": "gamer_ali",
+    "display_name": "علی رضایی",
+    "phone": "09121112233",
+    "email": "ali@example.com",
+    "is_verified": 0,
+    "status": "active"
+  },
+  "wallet": {
+    "balance_irr": 5000000,
+    "balance_formatted": "500,000 تومان"
+  }
+}
+```
+
+---
+
+### ۳.۴. مشاهده پروفایل و تاریخچه تراکنش‌ها (Get Profile & Ledger)
+* **مسیر (Endpoint):** `GET /api/auth.php?action=profile` (با هدر `Authorization: Bearer <TOKEN>`)
+* **توضیحات:** دریافت جزئیات هویتی و آخرین تراکنش‌های مالی کاربر از دفترکل متمرکز.
+
+---
+
+## ۴. مستندات ماژول پرداخت زرین‌پال و صدور فاکتور (Payment Module API)
+
+> **توجه ماژولار:** این اندپوینت‌ها در صورت فعال بودن ماژول `payment_zarinpal` در دسترس هستند.
+
+### ۴.۱. ایجاد فاکتور پرداخت ۱۰ دقیقه‌ای شاپرک (Create Invoice)
+* **مسیر (Endpoint):** `POST /api/invoices.php?action=create`
+* **مجوز:** اعتبارنامه سرویس با مجوز `invoices.create`. برای شارژ کیف پول مجوز `wallet.topup` هم لازم است.
+* فاکتور تا ۱۰ دقیقه برای شروع پرداخت معتبر است. در صورت تکرار درخواست، همان `Idempotency-Key` را بفرستید. در نبود آن، `idempotency_key` یا `client_order_id` کلید تکرار است. استفاده مجدد از همان کلید با ورودی متفاوت پاسخ `409` می‌دهد.
+
+#### بدنه ورودی (Request Body Schema):
+| فیلد | نوع | الزامی؟ | توضیحات |
+| :--- | :--- | :--- | :--- |
+| `amount_irr` | int | بله | مبلغ ریالی، حداقل ۱۰٬۰۰۰ و مضرب ۱۰ |
+| `description` | string | خیر | شرح خرید جهت نمایش در درگاه |
+| `callback_url` | string | بله | نشانی HTTPS که دقیقاً در تنظیمات سرویس ثبت شده است |
+| `client_order_id` | string | شرطی | شناسه سفارش و کلید تکرار در صورت نبود کلید جداگانه |
+| `payment_kind` | string | خیر | `order` پیش‌فرض یا `wallet_topup` |
+| `user_token` | string | شرطی | توکن حساب فعال، الزامی برای `wallet_topup` |
+
+#### نمونه درخواست (JSON Request):
+```json
+{
+  "amount_irr": 2500000,
+  "description": "خرید سورس‌کد سیستم مانیتورینگ سرور",
+  "callback_url": "https://testcore.venuxserver.com/callback.php",
+  "client_order_id": "ORD-98421",
+  "payment_kind": "order"
+}
+```
+
+#### نمونه پاسخ موفق:
+```json
+{
+  "success": true,
+  "invoice_num": "INV-51ec558ef98d0f922c105e053b333cdd",
+  "amount_irr": 2500000,
+  "amount_toman": 250000,
+  "authority": "A00000000000000000000000000123456789",
+  "payment_url": "https://core.venuxserver.com/pay.php?invoice=INV-51ec558ef98d0f922c105e053b333cdd",
+  "expires_at": "2026-12-01 18:10:00",
+  "time_limit_seconds": 600
+}
+```
+
+#### نحوه پرداخت توسط کاربر:
+کلاینت کاربر را مستقیماً به آدرس `payment_url` ریدایرکت می‌کند. کاربر در درگاه بانکی شاپرک پرداخت را انجام داده و زرین‌پال کاربر را به `callback_zarinpal.php` هسته برمی‌گرداند. هسته بلافاصله تراکنش را Verify کرده، موجودی را ثبت و کاربر را با پارامترهای زیر به `callback_url` شما هدایت می‌کند:
+```http
+GET https://your-site.com/callback.php?status=success&invoice_num=INV-...&ref_id=12893471&order_id=ORD-98421&amount=2500000
+```
+
+---
+
+### ۴.۲. استعلام وضعیت فاکتور (Invoice Status Inquiry)
+* **مسیر (Endpoint):** `GET /api/invoices.php?action=status&invoice_num=INV-...`
+* **مجوز:** اعتبارنامه سرویس مالک با مجوز `invoices.read` یا توکن کاربر فعالِ مالک فاکتور.
+* قبل از تحویل سفارش، وضعیت `paid`، مبلغ و شناسه سفارش را از API بررسی کنید. برگشت مرورگر می‌تواند `pending` باشد و نیاز به پیگیری داشته باشد.
+
+---
+
+## ۵. مستندات ماژول پیامک کاوه‌نگار (SMS Module API)
+
+ارسال پیامک به ماژول فعال و مجوز `sms.send` نیاز دارد. استعلام اعتبار (`account_info`) مجوز `sms.credit` و استعلام پیامک (`status`) مجوز `sms.status` برای سرویس مالک یا توکن حساب فعالِ مالک پیامک را می‌پذیرد.
+
+### ۵.۱. ارسال پیامک ساده متنی (Send Text SMS)
+* **مسیر:** `POST /api/sms.php?action=send`
+* **پارامترها:** `receptor` (شماره موبایل)، `message` (متن پیامک)، `sender` (اختیاری).
+
+### ۵.۲. ارسال پیامک با الگوی اعتبارسنجی (Lookup OTP - عبور از بلک‌لیست)
+* **مسیر:** `POST /api/sms.php?action=send_otp`
+* **پارامترها:**
+  * `receptor`: شماره موبایل گیرنده
+  * `template`: نام الگوی تعریف‌شده در پنل کاوه‌نگار
+  * `code`: متغیر اول الگو (کد اعتبارسنجی)
+  * `token2` و `token3`: متغیرهای تکمیلی (اختیاری)
+
+---
+
+## ۶. مستندات ماژول بازیابی رمز عبور (Password Reset Module API)
+
+این ماژول امکان ارسال کد اعتبارسنجی یک‌بارمصرف (OTP) از طریق پیامک یا جیمیل و بازنشانی قطعی کلمه عبور را فراهم می‌سازد:
+
+### ۶.۱. درخواست ارسال کد تایید (Request OTP)
+* **مسیر:** `POST /forgot_password.php?format=json`
+* **بدنه ورودی:**
+  ```json
+  {
+    "action": "request_otp",
+    "identifier": "amir_gamer",
+    "channel": "sms"
+  }
+  ```
+  *(مقدار `channel` می‌تواند `sms` یا `email` یا `auto` باشد)*
+* **پاسخ موفق (200 OK):**
+  ```json
+  {
+    "success": true,
+    "request_id": 25,
+    "channel": "sms",
+    "masked_destination": "0912***7890",
+    "expires_in_seconds": 300,
+    "message": "کد تایید ۶ رقمی به 0912***7890 ارسال شد."
+  }
+  ```
+
+### ۶.۲. اعتبارسنجی کد ارسالی (Verify OTP)
+* **مسیر:** `POST /forgot_password.php?format=json`
+* **بدنه ورودی:**
+  ```json
+  {
+    "action": "verify_otp",
+    "request_id": 25,
+    "code": "492018"
+  }
+  ```
+* **پاسخ موفق (200 OK):**
+  ```json
+  {
+    "success": true,
+    "reset_token": "7f8b9c0d1e2f3a4b...",
+    "message": "کد تایید با موفقیت احراز شد. اکنون رمز عبور جدید خود را وارد نمایید."
+  }
+  ```
+
+### ۶.۳. ثبت قطعی رمز عبور جدید (Complete Reset)
+* **مسیر:** `POST /forgot_password.php?format=json`
+* **بدنه ورودی:**
+  ```json
+  {
+    "action": "complete_reset",
+    "reset_token": "7f8b9c0d1e2f3a4b...",
+    "new_password": "MyNewSecurePassword!123"
+  }
+  ```
+* **پاسخ موفق (200 OK):**
+  ```json
+  {
+    "success": true,
+    "message": "رمز عبور جدید شما با موفقیت ثبت گردید. اکنون می‌توانید وارد حساب کاربری خود شوید."
+  }
+  ```
+
+---
+
+## ۷. جریان ورود یکپارچه بدون پسورد در سایت‌های کلاینت (SSO Redirect Flow)
+
+برای وب‌سایت‌های متصل به ونوکس سرور:
+1. دکمه **«ورود با حساب کاربری یکپارچه ونوکس»** را در سایت خود قرار دهید و کاربر را هدایت کنید به:
+   ```
+   https://core.venuxserver.com/user_login.php?redirect_uri=https%3A%2F%2Fyour-site.com%2Fcallback.php&state=RANDOM_STATE_FROM_YOUR_SESSION
+   ```
+2. کاربر در هسته ونوکس لاگین می‌کند.
+3. هسته کاربر را به آدرس زیر بازمی‌گرداند:
+   ```
+   https://your-site.com/callback.php?code=a1b2c3d4e...&state=RANDOM_STATE_FROM_YOUR_SESSION
+   ```
+4. سرور شما `state` را با مقدار تصادفی ذخیره‌شده در نشست مقایسه می‌کند. سپس `code` و همان `redirect_uri` را با اعتبارنامه دارای مجوز `sso.exchange` به `POST /api/auth.php?action=exchange_code` می‌فرستد. کد ۹۰ ثانیه اعتبار دارد و یک بار مصرف می‌شود. از توکن دریافتی برای `verify_token` استفاده کنید.
+
+برای کلاینتی که `sso_pkce` در تنظیمات Core برایش فعال است، سرور کلاینت یک `code_verifier` تصادفی برای هر نشست می‌سازد و مقدار S256 آن را با نام `code_challenge` به صفحهٔ ورود یا ثبت‌نام می‌فرستد. پس از تطبیق `state`، بدنهٔ JSON درخواست تبادل باید `client_id`، `code`، `redirect_uri` و `code_verifier` را داشته باشد. Core نشانی بازگشت ثبت‌شده و ارتباط کد با چالش را بررسی می‌کند. ساختار پاسخ `token_data` در هر دو مسیر یکسان است.
+
+---
+
+## ۷. نمونه کدهای آماده برای انواع زبان‌ها
+
+### نمونه کد Python (Requests):
+```python
+import requests
+
+CORE_URL = "https://core.venuxserver.com"
+
+def verify_venux_token(token: str) -> dict:
+    url = f"{CORE_URL}/api/auth.php?action=verify_token"
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    payload = {"token": token}
+    response = requests.post(url, json=payload, headers=headers, timeout=10)
+    return response.json()
+
+def create_zarinpal_invoice(amount_irr: int, desc: str, callback: str,
+                            service_id: str, key: str, order_id: str) -> dict:
+    url = f"{CORE_URL}/api/invoices.php?action=create"
+    headers = {"Authorization": f"Service {service_id}:{key}", "Accept": "application/json"}
+    payload = {
+        "amount_irr": amount_irr,
+        "description": desc,
+        "callback_url": callback,
+        "client_order_id": order_id
+    }
+    response = requests.post(url, json=payload, headers=headers, timeout=15)
+    return response.json()
+```
+
+### نمونه کد JavaScript / Node.js (Fetch API):
+```javascript
+const CORE_URL = 'https://core.venuxserver.com';
+
+async function verifyToken(token) {
+    const res = await fetch(`${CORE_URL}/api/auth.php?action=verify_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ token })
+    });
+    return await res.json();
+}
+```
+
+### نمونه کد PHP (cURL):
+```php
+function callVenuxCore(string $endpoint, array $data = [], ?string $token = null): ?array {
+    $url = "https://core.venuxserver.com/" . ltrim($endpoint, '/');
+    $headers = ['Content-Type: application/json', 'Accept: application/json'];
+    if ($token) $headers[] = "Authorization: Bearer {$token}";
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode($data, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER     => $headers,
+        CURLOPT_TIMEOUT        => 15,
+        CURLOPT_SSL_VERIFYPEER => true
+    ]);
+    $res = curl_exec($ch);
+    curl_close($ch);
+    return json_decode($res, true);
+}
+```
+
+---
+
+## ۸. اسکیمای استاندارد برای مدل‌های هوش مصنوعی (AI Agent Tool Schema)
+
+اگر قصد دارید این API را در یک ایجنت هوش مصنوعی (مانند OpenAI GPT Function Calling، Gemini Tools یا LangChain) استفاده کنید، تعاریف زیر را به صورت JSON Tool وارد نمایید:
+
+```json
+{
+  "tools": [
+    {
+      "name": "venux_verify_token",
+      "description": "Verifies an ecosystem user token and returns user details and wallet balance in Venux Core.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string", "description": "The 64-char hex Bearer token issued by Venux Core." }
+        },
+        "required": ["token"]
+      }
+    },
+    {
+      "name": "venux_create_invoice",
+      "description": "Generates a 10-minute official Shaparak payment invoice via ZarinPal REST v4.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "amount_irr": { "type": "integer", "description": "Amount in Iranian Rials (minimum 10,000 IRR)." },
+          "description": { "type": "string", "description": "Description of the order." },
+          "callback_url": { "type": "string", "description": "Destination redirect URL after payment." },
+          "client_order_id": { "type": "string", "description": "Order ID used to make retries idempotent." }
+        },
+        "required": ["amount_irr", "callback_url", "client_order_id"]
+      }
+    }
+  ]
+}
+```

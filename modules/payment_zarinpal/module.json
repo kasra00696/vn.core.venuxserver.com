@@ -1,0 +1,19 @@
+{
+  "key": "payment_zarinpal",
+  "name": "ZarinPal Payment Gateway & 10-Minute Invoices",
+  "title": "درگاه پرداخت زرین‌پال و فاکتورها",
+  "description": "ماژول رسمی اتصال به شاپرک از طریق وب‌سرویس REST v4 زرین‌پال، صدور فاکتورهای ۱۰ دقیقه‌ای و کال‌بک هوشمند",
+  "version": "2.1.0",
+  "author": "Venux Core Ecosystem",
+  "icon": "credit-card",
+  "category": "مالی و درگاه",
+  "default_enabled": true,
+  "settings_url": "settings.php",
+  "menu": {
+    "title": "فاکتورها و پرداخت‌ها",
+    "url": "invoices.php",
+    "icon": "receipt",
+    "permission": "finance.view",
+    "active_key": "invoices.php"
+  }
+}

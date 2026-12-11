@@ -1,0 +1,17 @@
+<?php
+
+if (!defined('VENUX_CORE')) {
+    exit;
+}
+
+// Copy to integrations.local.php and configure each server-to-server client.
+return [
+    'store' => [
+        'key_hash' => '',
+        'permissions' => ['invoices.create', 'invoices.read', 'sso.exchange'],
+        'payment_callbacks' => ['https://store.venuxserver.com/payment/return'],
+        'sso_callbacks' => ['https://store.venuxserver.com/auth/return'],
+        // Add sms.send, sms.status, sms.credit or wallet.topup only when needed.
+        'sms_per_minute' => 20,
+    ],
+];
