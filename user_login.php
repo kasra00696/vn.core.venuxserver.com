@@ -44,11 +44,23 @@ if ($method === 'POST' && $isJson) {
 
 if (!$isJson && $authUiEnabled) {
     require_once __DIR__ . '/includes/auth.php';
+    $continueToWallet = $redirectUri === '' && ($_GET['continue'] ?? '') === 'wallet';
+    $loginAction = 'user_login.php' . ($continueToWallet ? '?continue=wallet' : '');
+    $walletNext = '/user_wallet.php';
+    if ($continueToWallet) {
+        startSecureSession();
+        $walletNext = $_SESSION['wallet_next'] ?? $walletNext;
+    }
     try {
         if ($method === 'GET') {
             $resultData = resumeCoreBrowserSession($pdo, $redirectUri, $ssoClient, $ssoChallenge);
             if ($resultData !== null && $resultData['code'] !== null) {
                 integrationRedirect($redirectUri, ['code' => $resultData['code'], 'state' => $ssoState]);
+            }
+            if ($continueToWallet && $resultData !== null) {
+                unset($_SESSION['wallet_next']);
+                header('Location: ' . $walletNext, true, 303);
+                exit;
             }
         } elseif ($method === 'POST') {
             if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -77,7 +89,10 @@ if (!$isJson && $authUiEnabled) {
                     if ($code !== null) {
                         integrationRedirect($redirectUri, ['code' => $code, 'state' => $ssoState]);
                     }
-                    header('Location: user_login.php', true, 303);
+                    if ($continueToWallet) {
+                        unset($_SESSION['wallet_next']);
+                    }
+                    header('Location: ' . ($continueToWallet ? $walletNext : 'user_login.php'), true, 303);
                     exit;
                 }
             }

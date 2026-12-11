@@ -7,6 +7,8 @@ if (!defined('VENUX_CORE')) {
 require_once __DIR__ . '/client_auth.php';
 require_once __DIR__ . '/zarinpal.php';
 
+const CORE_WALLET_CLIENT = 'core_wallet';
+
 function findInvoice(PDO $pdo, string $invoiceNum, string $authority = ''): ?array
 {
     $lookup = $invoiceNum !== '' ? 'i.invoice_num' : 'i.authority';
@@ -39,6 +41,10 @@ function invoiceGatewayUrl(array $invoice, PDO $pdo): string
 
 function invoiceReturn(array $invoice, string $status): void
 {
+    if ($invoice['client_id'] === CORE_WALLET_CLIENT) {
+        integrationRedirect('/user_wallet.php', ['invoice' => $invoice['invoice_num'], 'result' => $status]);
+    }
+
     $client = integrationClients()[$invoice['client_id']] ?? [];
     if (integrationCallbackAllowed($client, 'payment_callbacks', $invoice['callback_url'])) {
         integrationRedirect($invoice['callback_url'], [

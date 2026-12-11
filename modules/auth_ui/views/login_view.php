@@ -172,7 +172,7 @@ if (!function_exists('getVenuxThemeToggleSvg')) {
                     </div>
                 <?php endif; ?>
 
-                <form method="POST" action="user_login.php" autocomplete="off" class="space-y-5">
+                <form method="POST" action="<?= htmlspecialchars($loginAction ?? 'user_login.php', ENT_QUOTES, 'UTF-8'); ?>" autocomplete="off" class="space-y-5">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <?php if (!empty($redirectUri)): ?>
                         <input type="hidden" name="redirect_uri" value="<?= htmlspecialchars($redirectUri, ENT_QUOTES, 'UTF-8'); ?>">

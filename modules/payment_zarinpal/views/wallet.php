@@ -1,0 +1,122 @@
+<?php
+if (!defined('VENUX_CORE')) {
+    exit;
+}
+
+$escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+$status = $invoice ? invoiceStatus($invoice) : '';
+$balanceRials = abs($balance % 10);
+?>
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>شارژ کیف پول | ونوکس</title>
+    <link rel="stylesheet" href="/assets/css/style.css">
+    <style>
+        body.wallet-page { margin: 0; min-height: 100vh; background: var(--bg-base); color: var(--text-primary); }
+        .wallet-shell { max-width: 720px; margin-inline: auto; padding: clamp(24px, 7vw, 72px) 20px; }
+        .wallet-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+        .wallet-brand { font-weight: 900; }
+        .wallet-nav a, .wallet-panel a:not(.wallet-primary) { color: #1748b1; text-decoration: underline; text-underline-offset: 4px; }
+        .wallet-header { background: var(--titanium-bg); color: var(--titanium-text); padding: clamp(24px, 6vw, 42px); border-radius: 24px 24px 0 0; border-top: 4px solid #38bdf8; }
+        .wallet-header h1 { font-size: clamp(1.35rem, 5vw, 2rem); margin: 0 0 14px; }
+        .wallet-header p { color: #cbd5e1; margin: 0; }
+        .wallet-balance { display: block; font-size: clamp(1.45rem, 6vw, 2.4rem); line-height: 1.45; color: white; margin-top: 4px; overflow-wrap: anywhere; }
+        .wallet-panel { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 0 0 24px 24px; padding: clamp(22px, 6vw, 42px); }
+        .wallet-panel form { display: grid; gap: 14px; }
+        .wallet-input { display: flex; align-items: center; gap: 12px; background: white; border: 1px solid #9a8b7b; border-radius: 12px; padding-inline: 14px; }
+        .wallet-input input { min-width: 0; flex: 1; background: transparent; color: #0f172a; border: 0; min-height: 52px; font: inherit; }
+        .wallet-page :focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+        .wallet-options:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+        .wallet-options button { min-height: 44px; border: 1px solid #9a8b7b; border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+        .wallet-options button[aria-pressed="true"] { border-color: #2563eb; background: #dce8ff; color: #1748b1; }
+        .wallet-hint { color: var(--text-secondary); font-size: .92rem; margin: 0; }
+        .wallet-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 20px; background: #1748b1; border: 0; border-radius: 12px; color: white; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+        .wallet-primary:hover { background: #123b91; }
+        .wallet-message { border-radius: 12px; margin: 0 0 18px; padding: 14px; background: #fff0d6; color: #633b12; overflow-wrap: anywhere; }
+        .wallet-message[data-paid="true"] { background: #dcfce7; color: #14532d; }
+        .wallet-message p { margin: 6px 0; }
+    </style>
+</head>
+<body class="wallet-page">
+<main class="wallet-shell">
+    <nav class="wallet-nav" aria-label="پیمایش کیف پول">
+        <span class="wallet-brand">ونوکس</span>
+        <a href="https://new.venuxserver.com/client/invoices">بازگشت به سایت پذیرنده</a>
+    </nav>
+    <header class="wallet-header">
+        <h1>شارژ کیف پول</h1>
+        <?php if ($user): ?>
+            <p>موجودی قابل استفاده</p>
+            <strong class="wallet-balance"><?= $balance < 0 ? '−' : '' ?><?= number_format(abs(intdiv($balance, 10))) ?> تومان<?= $balanceRials ? ' و ' . $balanceRials . ' ریال' : '' ?></strong>
+        <?php endif; ?>
+    </header>
+    <section class="wallet-panel" aria-label="پرداخت و رسید شارژ">
+        <?php if ($error !== ''): ?>
+            <p class="wallet-message" role="alert"><?= $escape($error) ?></p>
+        <?php endif; ?>
+        <?php if ($invoice): ?>
+            <div class="wallet-message" data-paid="<?= $status === 'paid' ? 'true' : 'false' ?>" role="status">
+                <?php if ($status === 'paid'): ?>
+                    <strong><?= number_format(intdiv((int)$invoice['amount_irr'], 10)) ?> تومان به کیف پول اضافه شد.</strong>
+                    <p>کد پیگیری <bdi><?= $escape((string)$invoice['payment_ref_id']) ?></bdi></p>
+                <?php elseif ($status === 'pending' && $result === 'failed'): ?>
+                    <strong>پرداخت تأیید نشد.</strong>
+                    <p><a href="/pay.php?invoice=<?= rawurlencode($number) ?>">تلاش دوباره برای همین فاکتور</a></p>
+                <?php elseif ($status === 'pending' || ($status === 'expired' && $result === 'pending')): ?>
+                    <strong>تأیید پرداخت در انتظار بررسی است.</strong>
+                    <p><a href="/callback_zarinpal.php?<?= $escape(http_build_query([
+                        'invoice' => $number, 'Authority' => $invoice['authority'], 'Status' => 'OK',
+                    ])) ?>">بررسی دوباره پرداخت</a></p>
+                <?php elseif ($status === 'expired'): ?>
+                    <strong>مهلت شروع پرداخت تمام شده است.</strong>
+                <?php else: ?>
+                    <strong>پرداخت تأیید نشد.</strong>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+        <?php if (!$user): ?>
+            <p>برای مشاهده موجودی و شارژ کیف پول وارد حساب ونوکس شوید.</p>
+            <a class="wallet-primary" href="/user_login.php?continue=wallet">ورود به حساب</a>
+        <?php elseif ($canPay): ?>
+            <form method="post" action="/user_wallet.php">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                <input type="hidden" name="request_key" value="<?= $escape($requestKey) ?>">
+                <label for="wallet-amount"><strong>مبلغ شارژ</strong></label>
+                <div class="wallet-options" id="wallet-options" hidden>
+                    <?php foreach ([50000, 100000, 250000] as $preset): ?>
+                        <button type="button" value="<?= $preset ?>" aria-pressed="<?= $amount === $preset ? 'true' : 'false' ?>"><?= number_format($preset) ?> تومان</button>
+                    <?php endforeach; ?>
+                </div>
+                <div class="wallet-input">
+                    <input id="wallet-amount" name="amount_toman" inputmode="numeric" dir="ltr" value="<?= $amount ?>" required aria-describedby="wallet-hint">
+                    <span>تومان</span>
+                </div>
+                <p id="wallet-hint" class="wallet-hint">حداقل شارژ ۱٬۰۰۰ تومان است.</p>
+                <button class="wallet-primary" type="submit">ادامه و پرداخت با زرین‌پال</button>
+            </form>
+        <?php elseif ($error === ''): ?>
+            <p class="wallet-hint">شارژ آنلاین موقتاً در دسترس نیست.</p>
+        <?php endif; ?>
+    </section>
+</main>
+<script>
+    const options = document.getElementById('wallet-options');
+    if (options) {
+        const amount = document.getElementById('wallet-amount');
+        const buttons = options.querySelectorAll('button');
+        const updateSelection = () => buttons.forEach(button => {
+            button.setAttribute('aria-pressed', String(button.value === amount.value));
+        });
+        buttons.forEach(button => button.addEventListener('click', () => {
+            amount.value = button.value;
+            updateSelection();
+        }));
+        amount.addEventListener('input', updateSelection);
+        options.hidden = false;
+    }
+</script>
+</body>
+</html>
