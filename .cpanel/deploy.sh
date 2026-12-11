@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+destination=/home/venuxserver/public_html/core.venuxserver.com
+cd -- "$(git rev-parse --show-toplevel)"
+test -d "$destination"
+test "$(realpath -- "$destination")" = "$destination"
+
+git ls-files -z -- \
+    api/ assets/ control/ core/ includes/ modules/ \
+    config/.htaccess config/database.php \
+    index.php login.php logout.php register.php user_login.php user_wallet.php \
+    forgot_password.php pay.php callback_zarinpal.php |
+    rsync -t --delay-updates --from0 --files-from=- \
+        --exclude='uploads/' --exclude='storage/' --exclude='cache/' \
+        --exclude='tmp/' --exclude='logs/' --exclude='.env*' \
+        --exclude='*.local.php' --exclude='*.example.php' \
+        --exclude='*credentials*' --exclude='*.lock' --exclude='*.log' \
+        --exclude='*.sql' --exclude='*.zip' --exclude='*.key' --exclude='*.pem' \
+        --exclude='modules_status.json' --exclude='error_log' \
+        ./ "$destination/"
