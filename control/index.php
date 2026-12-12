@@ -1,6 +1,6 @@
 <?php
 /**
- * Venux Core v2.6 - RevenueX Central Control Dashboard
+ * Venux Core v2.6 - Central Control Dashboard
  * پیاده‌سازی کامل استانداردهای سیستم طراحی فراگیر ونوکس (Venux Universal Design System v2.6)
  * بدون ایموجی متنی، کارت انحصاری تیتانیوم ابسیدین مالی، نمودار وکتور خطی پویا و بلادرنگ SVG
  */

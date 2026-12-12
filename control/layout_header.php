@@ -91,7 +91,7 @@ function getVenuxNavSvg($key) {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= htmlspecialchars($pageTitle ?? 'کنترل پنل مرکزی', ENT_QUOTES, 'UTF-8'); ?> | Venux RevenueX Core</title>
+    <title><?= htmlspecialchars($pageTitle ?? 'کنترل پنل مرکزی', ENT_QUOTES, 'UTF-8'); ?> | Venux</title>
 
     <!-- لایه ۱ ضدفلاش تم (Anti-Flash Layer): اجرای سنکرون قبل از بارگیری هر اسکریپت یا استایل خارجی -->
     <script>
@@ -232,7 +232,7 @@ function getVenuxNavSvg($key) {
                         VX
                     </div>
                     <div>
-                        <span class="font-bold text-sm block">RevenueX Core</span>
+                        <span class="font-bold text-sm block">Venux</span>
                         <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core v2.6</span>
                     </div>
                 </div>
@@ -363,7 +363,7 @@ function getVenuxNavSvg($key) {
                 </div>
                 <div>
                     <div class="flex items-center gap-1.5">
-                        <span class="font-extrabold text-sm block leading-tight">RevenueX Core</span>
+                        <span class="font-extrabold text-sm block leading-tight">Venux</span>
                         <span class="w-2 h-2 rounded-full bg-[var(--status-live)] animate-pulse" title="هسته آنلاین است"></span>
                     </div>
                     <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core v2.6</span>
