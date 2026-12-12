@@ -7,6 +7,7 @@
 
 define('VENUX_CORE', true);
 require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/includes/schema_migrations.php';
 
 // ۱. بررسی قفل امنیتی: اگر قبلاً نصب شده باشد، دسترسی به این صفحه کاملاً مسدود است
 if (isSystemLocked()) {
@@ -18,7 +19,7 @@ if (isSystemLocked()) {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>دسترسی مسدود است | Venux Core Security</title>
-        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="/assets/css/tailwind.css">
         <link rel="stylesheet" href="assets/css/style.css">
     </head>
     <body class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex items-center justify-center p-4 font-sans">
@@ -136,25 +137,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if ($action === 'test') {
                 $successMessage = 'اتصال به پایگاه داده برقرار شد.';
             } else {
-                foreach (['database.sql', 'migrations/20261201_integrations.sql', 'migrations/20261211_browser_sessions.sql'] as $schema) {
-                    $step = "خواندن فایل {$schema}";
-                    $hint = 'این فایل در مسیر مورد انتظار موجود نیست یا PHP اجازه خواندن آن را ندارد.';
-                    $sql = @file_get_contents(__DIR__ . '/' . $schema);
-                    if ($sql === false) {
-                        throw new RuntimeException('Missing installation schema: ' . $schema);
-                    }
-                    $sql = preg_replace('/^--[^\r\n]*$/m', '', $sql);
-                    foreach (explode(';', $sql) as $index => $statement) {
-                        if (trim($statement) !== '') {
-                            $step = "اجرای دستور " . ($index + 1) . " در {$schema}";
-                            if (preg_match('/^\s*(?:CREATE TABLE IF NOT EXISTS|INSERT INTO)\s+`([a-z0-9_]+)`/i', $statement, $match)) {
-                                $step .= " (جدول {$match[1]})";
-                            }
-                            $hint = 'ساختار دیتابیس و نسخه فایل SQL را بررسی کنید.';
-                            $pdo->exec($statement);
-                        }
-                    }
-                }
+                $step = 'به‌روزرسانی ساختار پایگاه داده';
+                $hint = 'ساختار دیتابیس و نسخه فایل‌های SQL را بررسی کنید.';
+                applyCoreMigrations($pdo);
                 $step = 'آماده‌سازی حساب مدیر';
                 $hint = 'ساختار جدول مدیران و دسترسی کاربر دیتابیس را بررسی کنید.';
                 $stmt = $pdo->prepare('SELECT 1 FROM admins WHERE email = ? OR username = ? LIMIT 1');
@@ -259,20 +244,7 @@ if (!function_exists('getVenuxThemeToggleSvg')) {
         body[data-theme="cream"], body.cream { background-color: #EFE7DB !important; color: #0F172A !important; }
     </style>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        cream: { bg: '#EFE7DB', surface: '#F8F3EA', card: '#FAF6EF' },
-                        navy: { bg: '#070B16', surface: '#0E1726', card: '#0F1B2E' }
-                    }
-                }
-            }
-        }
-    </script>
+    <link rel="stylesheet" href="/assets/css/tailwind.css">
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex flex-col justify-between font-sans selection:bg-blue-500/20 transition-colors duration-300 p-4 sm:p-6">

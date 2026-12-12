@@ -14,6 +14,9 @@ $pdo = getDBConnection();
 require_once __DIR__ . '/includes/sso.php';
 [$redirectUri, $ssoState, $ssoClient, $ssoChallenge] = ssoBrowserRequest();
 $ssoQuery = ssoBrowserQuery($redirectUri, $ssoState, $ssoChallenge);
+require_once __DIR__ . '/includes/wallet_continuation.php';
+$continueToWallet = walletContinuationRequested($redirectUri);
+$accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
@@ -49,7 +52,7 @@ if (!VenuxModuleManager::isModuleEnabled('auth_ui')) {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>رابط کاربری ثبت‌نام غیرفعال است | Venux Core</title>
-        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="/assets/css/tailwind.css">
         <link rel="stylesheet" href="assets/css/style.css">
     </head>
     <body class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex items-center justify-center p-4">
@@ -71,4 +74,27 @@ if (!VenuxModuleManager::isModuleEnabled('auth_ui')) {
 
 require_once __DIR__ . '/includes/auth.php';
 $csrfToken = generateCsrfToken();
+$errorMessage = '';
+$resultData = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrfToken($_POST['csrf_token'] ?? '')) {
+    http_response_code(400);
+    $errorMessage = 'فرم ثبت‌نام منقضی شده است. لطفاً دوباره تلاش کنید.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $sso = $redirectUri === '' ? null : [
+        'redirect_uri' => $redirectUri,
+        'client_id' => $ssoClient,
+        'code_challenge' => $ssoChallenge,
+    ];
+    $res = attemptClientRegister($pdo, $_POST, issueToken: false, sso: $sso, rememberBrowser: true);
+
+    if ($res['success']) {
+        if ($sso !== null) {
+            integrationRedirect($redirectUri, ['code' => $res['sso_code'], 'state' => $ssoState]);
+        }
+        $resultData = $res;
+    } else {
+        $errorMessage = $res['message'];
+    }
+}
 require_once __DIR__ . '/modules/auth_ui/views/register_view.php';

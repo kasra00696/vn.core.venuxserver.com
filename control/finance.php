@@ -8,6 +8,7 @@
 define('VENUX_CORE', true);
 $pageTitle = 'میز مالی و تراکنش‌ها (Financial Desk)';
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/wallet_adjustment.php';
 
 // بررسی دسترسی مشاهده امور مالی
 requireAdminPermission('finance.view');
@@ -27,94 +28,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageFinance) {
     $action = $_POST['action'] ?? '';
 
     if ($action === 'adjust_wallet') {
-        $userId   = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
-        $type     = $_POST['adj_type'] ?? 'charge'; // charge یا deduct
-        $amountToman = filter_var($_POST['amount_toman'] ?? null, FILTER_VALIDATE_INT);
-        $reason   = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
-
-        if ($userId <= 0 || !$amountToman || $amountToman < 0 || $amountToman > intdiv(PHP_INT_MAX, 10)
-            || !in_array($type, ['charge', 'deduct'], true) || $reason === '') {
-            header('Location: finance.php?err=invalid_data');
-            exit;
+        $userId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $type = $_POST['adj_type'] ?? '';
+        $amount = filter_var($_POST['amount_toman'] ?? null, FILTER_VALIDATE_INT);
+        $expectedBalance = filter_var($_POST['expected_balance'] ?? null, FILTER_VALIDATE_INT);
+        $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+        $key = $_POST['request_key'] ?? '';
+        $result = ['err' => 'invalid_data'];
+        if ($userId > 0 && $amount > 0 && $amount <= intdiv(PHP_INT_MAX, 10) && $expectedBalance !== false
+            && in_array($type, ['charge', 'deduct'], true) && $reason !== '' && mb_strlen($reason) <= 500
+            && is_string($key) && preg_match('/^[a-f0-9]{32}$/D', $key)) {
+            try {
+                $result = adjustWalletBalance($pdo, $currentAdmin, $userId, $amount * ($type === 'charge' ? 10 : -10), $reason, $key, $expectedBalance);
+            } catch (Throwable $e) {
+                error_log('Manual wallet adjustment: ' . $e->getMessage());
+                $result = ['err' => 'wallet_adjustment_failed'];
+            }
         }
-
-        $amountIrr = $amountToman * 10;
-        try {
-            // شروع تراکنش اتمیک پایگاه داده
-            $pdo->beginTransaction();
-
-            if ($type === 'charge') {
-                $pdo->prepare('INSERT INTO wallets (user_id, balance_irr) VALUES (?, 0) ON DUPLICATE KEY UPDATE user_id = user_id')
-                    ->execute([$userId]);
-            }
-
-            // ۱. قفل ردیف کیف پول کاربر با SELECT ... FOR UPDATE جهت جلوگیری از Race Condition / Double Spending
-            $stmt = $pdo->prepare("SELECT id, balance_irr FROM wallets WHERE user_id = ? FOR UPDATE");
-            $stmt->execute([$userId]);
-            $wallet = $stmt->fetch();
-
-            if (!$wallet) {
-                $pdo->rollBack();
-                header('Location: finance.php?err=insufficient_funds', true, 303);
-                exit;
-            }
-            $walletId = (int)$wallet['id'];
-            $currentBalance = (int)$wallet['balance_irr'];
-
-            // بررسی موجودی در حالت کسر
-            if ($type === 'deduct' && $currentBalance < $amountIrr) {
-                $pdo->rollBack();
-                header('Location: finance.php?err=insufficient_funds');
-                exit;
-            }
-
-            if ($type === 'charge' && $amountIrr > PHP_INT_MAX - $currentBalance) {
-                throw new OverflowException('Wallet balance exceeds the supported range.');
-            }
-            $newBalance = ($type === 'charge') ? ($currentBalance + $amountIrr) : ($currentBalance - $amountIrr);
-            $deltaAmount = ($type === 'charge') ? $amountIrr : -$amountIrr;
-
-            // ۲. به‌روزرسانی موجودی کیف پول
-            $upStmt = $pdo->prepare("UPDATE wallets SET balance_irr = ? WHERE id = ?");
-            $upStmt->execute([$newBalance, $walletId]);
-
-            // ۳. ثبت رکورد تغییر در دفترکل غیرقابل بازگشت (Immutable Ledger) همراه با لاگ اپراتور
-            $refCode = 'ADJ-' . date('YmdHis') . '-' . bin2hex(random_bytes(8));
-            $fullDesc = sprintf(
-                "[%s توسط اپراتور @%s] دلیل: %s",
-                ($type === 'charge' ? 'شارژ دستی' : 'کسر دستی'),
-                $currentAdmin['username'],
-                $reason
-            );
-
-            $txStmt = $pdo->prepare("
-                INSERT INTO wallet_transactions 
-                (wallet_id, amount, balance_after, type, service_source, reference_id, description, created_by_admin_id) 
-                VALUES (?, ?, ?, 'admin_adjustment', 'core', ?, ?, ?)
-            ");
-            $txStmt->execute([
-                $walletId,
-                $deltaAmount,
-                $newBalance,
-                $refCode,
-                $fullDesc,
-                $currentAdmin['id']
-            ]);
-
-            // تایید نهایی تراکنش
-            $pdo->commit();
-
-            header('Location: finance.php?msg=wallet_adjusted', true, 303);
-            exit;
-
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            error_log('Manual wallet adjustment: ' . $e->getMessage());
-            header('Location: finance.php?err=wallet_adjustment_failed');
-            exit;
-        }
+        header('Location: finance.php?' . http_build_query($result), true, 303);
+        exit;
     }
 }
 
@@ -189,13 +121,21 @@ $txStmt = $pdo->prepare("
 $txStmt->execute($params);
 $transactions = $txStmt->fetchAll();
 
-$preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
+$preselectedUserId = $canManageFinance ? (filter_var($_GET['wallet_user_id'] ?? null, FILTER_VALIDATE_INT) ?: 0) : 0;
+$preselectedUser = null;
+if ($preselectedUserId > 0) {
+    $lookup = $pdo->prepare('SELECT u.username, u.display_name, COALESCE(w.balance_irr, 0) AS balance FROM users u
+        LEFT JOIN wallets w ON u.id = w.user_id WHERE u.id = ?');
+    $lookup->execute([$preselectedUserId]);
+    $preselectedUser = $lookup->fetch() ?: null;
+}
+$preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
 ?>
 
 <!-- هدر میز مالی -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">Financial Desk & Ledger</h1>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">میز مالی و دفترکل</h2>
         <p class="text-xs text-[var(--text-secondary)]">تراز نقدینگی، مانده کل در گردش، دفترکل تغییرناپذیر تراکنش‌ها و مدیریت کیف پول‌ها</p>
     </div>
 
@@ -341,7 +281,7 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
     </div>
 
     <div class="overflow-x-auto">
-        <table class="w-full text-xs">
+        <table class="responsive-admin-table w-full text-xs">
             <thead>
                 <tr class="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                     <th class="pb-3 font-semibold text-right">شناسه / پیگیری</th>
@@ -364,16 +304,16 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
                 <?php else: ?>
                     <?php foreach ($transactions as $t): ?>
                         <tr>
-                            <td class="py-3 text-right align-middle font-mono font-bold text-[var(--text-primary)]">
+                            <td data-column="شناسه / پیگیری" class="py-3 text-right align-middle font-mono font-bold text-[var(--text-primary)]">
                                 <?= htmlspecialchars($t['reference_id'] ?: ('#TX-' . $t['id']), ENT_QUOTES, 'UTF-8'); ?>
                             </td>
 
-                            <td class="py-3 text-right align-middle">
+                            <td data-column="کاربر" class="py-3 text-right align-middle">
                                 <a href="user_detail.php?id=<?= $t['user_id'] ?? 0; ?>" class="font-bold text-[var(--text-primary)] hover:text-[var(--accent-vivid)] block"><?= htmlspecialchars($t['display_name'] ?: $t['username'], ENT_QUOTES, 'UTF-8'); ?></a>
                                 <span class="text-[10px] text-[var(--text-muted)] font-mono">@<?= htmlspecialchars($t['username'], ENT_QUOTES, 'UTF-8'); ?></span>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono font-bold">
+                            <td data-column="مبلغ تراکنش (تومان)" class="py-3 text-center align-middle font-mono font-bold">
                                 <?php 
                                     $tAmountToman = (int)($t['amount'] / 10);
                                     if ($t['amount'] >= 0): 
@@ -382,13 +322,15 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
                                 <?php else: ?>
                                     <span class="text-red-500"><?= number_format($tAmountToman); ?></span>
                                 <?php endif; ?>
+
+                                <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
+                            <td data-column="تراز بعد (تومان)" data-detail class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
                                 <?= number_format((int)($t['balance_after'] / 10)); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="نوع تراکنش" data-detail class="py-3 text-center align-middle">
                                 <?php
                                     $typeBadge = [
                                         'gateway_deposit'  => ['class' => 'bg-emerald-500/10 text-emerald-600', 'label' => 'واریز درگاه'],
@@ -403,20 +345,20 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
                                 </span>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="منبع" data-detail class="py-3 text-center align-middle">
                                 <span class="px-2 py-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] text-[10px] font-mono inline-flex items-center justify-center">
                                     <?= strtoupper($t['service_source']); ?>
                                 </span>
                             </td>
 
-                            <td class="py-3 text-right align-middle text-[11px] text-[var(--text-secondary)] max-w-xs">
+                            <td data-column="توضیحات و اپراتور" data-detail class="py-3 text-right align-middle text-[11px] text-[var(--text-secondary)] max-w-xs">
                                 <div><?= htmlspecialchars($t['description'] ?: '—', ENT_QUOTES, 'UTF-8'); ?></div>
                                 <?php if ($t['admin_operator']): ?>
                                     <span class="text-[10px] text-[var(--accent-vivid)] font-mono">اپراتور: @<?= htmlspecialchars($t['admin_operator']); ?></span>
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
+                            <td data-column="زمان" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
                                 <?= date('Y/m/d H:i', strtotime($t['created_at'])); ?>
                             </td>
                         </tr>
@@ -456,14 +398,16 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
 <!-- ============================================================= -->
 <!-- مودال شارژ یا کسر دستی موجودی کیف پول کاربر                      -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="adjustWalletModal">
-    <div class="modal-box">
-        <form method="POST" action="finance.php" autocomplete="off" class="space-y-4">
+<?php if ($canManageFinance): ?>
+<dialog class="modal-box" id="adjustWalletModal" aria-labelledby="adjustWalletModalTitle">
+        <form method="POST" action="finance.php" id="walletAdjustmentForm" class="space-y-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="adjust_wallet">
+            <input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(16)) ?>">
+            <input type="hidden" name="expected_balance" value="<?= $preselectedUser ? htmlspecialchars((string)$preselectedUser['balance']) : '' ?>">
 
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-                <h3 class="text-sm font-bold text-[var(--text-primary)]">شارژ یا کسر دستی موجودی کیف پول</h3>
+                <h3 id="adjustWalletModalTitle" class="text-sm font-bold text-[var(--text-primary)]">شارژ یا کسر دستی موجودی کیف پول</h3>
                 <button type="button" onclick="closeModal('adjustWalletModal')" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
@@ -472,7 +416,7 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
             <div class="space-y-3 text-xs">
                 
                 <div class="relative">
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">جستجو و انتخاب کاربر *</label>
+                    <label for="userSearchInput" class="block font-bold text-[var(--text-secondary)] mb-1">جستجو و انتخاب کاربر *</label>
                     <input 
                         type="text" 
                         id="userSearchInput" 
@@ -490,14 +434,7 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
                         <div>
                             <span class="text-[10px] text-[var(--text-muted)] block">کاربر انتخاب‌شده:</span>
                             <h4 id="selectedUserText" class="font-bold text-xs text-[var(--text-primary)] mt-0.5">
-                                <?php 
-                                    if ($preselectedUserId) {
-                                        $pUser = $pdo->query("SELECT u.username, u.display_name, COALESCE(w.balance_irr,0) as bal FROM users u LEFT JOIN wallets w ON u.id = w.user_id WHERE u.id = {$preselectedUserId}")->fetch();
-                                        if ($pUser) {
-                                            echo htmlspecialchars($pUser['display_name'] ?: $pUser['username']) . " (@{$pUser['username']}) &bull; موجودی: " . number_format((int)($pUser['bal'] / 10)) . " تومان";
-                                        }
-                                    }
-                                ?>
+                                <?= $preselectedUser ? htmlspecialchars(($preselectedUser['display_name'] ?: $preselectedUser['username']) . ' (@' . $preselectedUser['username'] . ')') : '' ?>
                             </h4>
                         </div>
                         <button type="button" class="px-2.5 py-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] text-[var(--text-muted)]" onclick="resetSelectedUser()">تغییر</button>
@@ -519,14 +456,14 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
                 </div>
 
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">مبلغ به تومان *</label>
-                    <input type="number" name="amount_toman" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)] font-mono" placeholder="مثال: 50000" min="100" step="100" required>
+                    <label for="adjustmentAmount" class="block font-bold text-[var(--text-secondary)] mb-1">مبلغ به تومان *</label>
+                    <input type="number" name="amount_toman" id="adjustmentAmount" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)] font-mono" placeholder="مثال: 50000" min="100" step="100" required>
                     <span class="text-[10px] text-[var(--text-muted)] mt-1 block">مبلغ را مستقیماً به تومان وارد نمایید.</span>
                 </div>
 
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">دلیل کتبی عملیات (الزامی طبق سند فنی) *</label>
-                    <textarea name="reason" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" rows="2" placeholder="توضیح کامل جهت ثبت در لاگ و دفترکل مالی..." required></textarea>
+                    <label for="adjustmentReason" class="block font-bold text-[var(--text-secondary)] mb-1">دلیل تغییر موجودی *</label>
+                    <textarea id="adjustmentReason" name="reason" maxlength="500" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" rows="2" placeholder="توضیح کامل جهت ثبت در لاگ و دفترکل مالی..." required></textarea>
                 </div>
 
                 <div class="p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)]">
@@ -535,13 +472,19 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
 
             </div>
 
+            <p id="adjustmentHint" role="status" class="text-sm"></p>
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
                 <button type="button" class="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)]" onclick="closeModal('adjustWalletModal')">انصراف</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">اعمال تغییر تراز ←</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">مرور تغییر موجودی</button>
             </div>
         </form>
-    </div>
-</div>
+</dialog>
+<dialog class="modal-box" id="reviewWalletAdjustment" aria-labelledby="reviewWalletTitle">
+    <h3 id="reviewWalletTitle" class="font-bold mb-4">تأیید تغییر موجودی</h3>
+    <p id="walletReviewSummary" class="whitespace-pre-wrap break-words text-sm mb-4"></p>
+    <button type="button" class="p-2" onclick="closeModal('reviewWalletAdjustment')">بازگشت</button>
+    <button type="button" class="p-2 rounded-xl bg-[var(--accent-vivid)] text-white" id="confirmWalletAdjustment">ثبت تغییر موجودی</button>
+</dialog>
 
 <script>
     const searchInput = document.getElementById('userSearchInput');
@@ -549,6 +492,52 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
     const hiddenUserId = document.getElementById('selectedUserId');
     const cardBox     = document.getElementById('selectedUserCard');
     const cardText    = document.getElementById('selectedUserText');
+
+    const adjustmentForm = document.getElementById('walletAdjustmentForm');
+    const expectedBalance = adjustmentForm.elements.expected_balance;
+    const adjustmentHint = document.getElementById('adjustmentHint');
+    const confirmAdjustment = document.getElementById('confirmWalletAdjustment');
+    let confirmed = false;
+
+    adjustmentForm.addEventListener('submit', event => {
+        if (confirmed) return;
+        event.preventDefault();
+        const { amount_toman, adj_type, reason } = adjustmentForm.elements;
+        if (!hiddenUserId.value || expectedBalance.value === '' || !reason.value.trim()) {
+            adjustmentHint.textContent = 'کاربر و دلیل تغییر موجودی را وارد کنید.';
+            return;
+        }
+        if (!/^\d+$/.test(amount_toman.value)) {
+            adjustmentHint.textContent = 'مبلغ را به تومان و به صورت عدد صحیح وارد کنید.';
+            return;
+        }
+        const before = BigInt(expectedBalance.value);
+        const charge = adj_type.value === 'charge';
+        const after = before + BigInt(amount_toman.value) * (charge ? 10n : -10n);
+        if (after < 0n || after > 9223372036854775807n) {
+            adjustmentHint.textContent = 'موجودی حاصل خارج از محدودهٔ مجاز است.';
+            return;
+        }
+        adjustmentHint.textContent = '';
+        document.getElementById('walletReviewSummary').textContent = [
+            cardText.textContent.trim(), charge ? 'افزایش موجودی' : 'کاهش موجودی',
+            'مبلغ ' + BigInt(amount_toman.value).toLocaleString('fa-IR') + ' تومان',
+            'تراز قبل ' + before.toLocaleString('fa-IR') + ' ریال',
+            'تراز بعد ' + after.toLocaleString('fa-IR') + ' ریال',
+            'دلیل ' + reason.value.trim(),
+        ].join('\n');
+        openModal('reviewWalletAdjustment');
+    });
+    confirmAdjustment.addEventListener('click', () => {
+        confirmed = true;
+        if (adjustmentForm.reportValidity()) {
+            confirmAdjustment.disabled = true;
+            adjustmentForm.requestSubmit();
+        } else {
+            confirmed = false;
+            closeModal('reviewWalletAdjustment');
+        }
+    });
 
     let debounceTimer = null;
     let searchVersion = 0;
@@ -607,6 +596,7 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
     function selectUserFromSearch(user) {
         searchVersion++;
         hiddenUserId.value = user.id;
+        expectedBalance.value = user.exact_balance_irr;
         const balToman = Math.floor(parseInt(user.balance_irr || 0) / 10).toLocaleString();
         const balance = document.createElement('b');
         balance.textContent = balToman + ' تومان';
@@ -618,6 +608,7 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
 
     function resetSelectedUser() {
         hiddenUserId.value = '';
+        expectedBalance.value = '';
         cardBox.classList.add('hidden');
         searchInput.value = '';
         searchInput.focus();
@@ -636,6 +627,8 @@ $preselectedUserId = (int)($_GET['wallet_user_id'] ?? 0);
             openModal('adjustWalletModal');
         });
     </script>
+<?php endif; ?>
+
 <?php endif; ?>
 
 <?php require_once __DIR__ . '/layout_footer.php'; ?>

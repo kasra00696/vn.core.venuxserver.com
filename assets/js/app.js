@@ -11,16 +11,12 @@ const VENUX_MOON_SVG = '<svg class="w-4 h-4 text-slate-700 dark:text-slate-200 p
 
 // ۱. مدیریت وضعیت تم (Theme Management)
 function getVenuxTheme() {
-    let saved = null;
+    let saved;
     try {
         saved = localStorage.getItem('venux_theme');
-        if (!saved) {
-            const m = document.cookie.match(/(?:^|;\s*)venux_theme=([^;]+)/);
-            saved = m ? m[1] : null;
-        }
     } catch (e) {}
-
-    if (!saved) saved = 'cream';
+    saved ||= document.cookie.match(/(?:^|;\s*)venux_theme=([^;]+)/)?.[1];
+    saved ||= document.documentElement.dataset.theme || 'cream';
     if (saved === 'light') saved = 'cream';
     if (saved === 'dark') saved = 'navy';
     return (saved === 'navy') ? 'navy' : 'cream';
@@ -149,17 +145,15 @@ function toggleUserDrawer() {
 // ۳. مدیریت مودال‌ها
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
-    if (modal) {
-        modal.classList.add('active');
-        document.body.style.overflow = 'hidden';
+    if (modal instanceof HTMLDialogElement && !modal.open) {
+        modal.showModal();
     }
 }
 
 function closeModal(modalId) {
     const modal = document.getElementById(modalId);
-    if (modal) {
-        modal.classList.remove('active');
-        document.body.style.overflow = '';
+    if (modal instanceof HTMLDialogElement && modal.open) {
+        modal.close();
     }
 }
 
@@ -207,9 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // بستن با Escape
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            document.querySelectorAll('.modal-overlay.active').forEach(m => {
-                m.classList.remove('active');
-            });
+            if (document.querySelector('dialog[open]')) return;
             const drawer = document.getElementById('sideDrawer') || document.querySelector('.admin-sidebar.active');
             if (drawer && (drawer.classList.contains('active') || drawer.classList.contains('translate-x-0'))) {
                 closeAdminDrawer();
@@ -245,10 +237,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // بستن مودال با کلیک روی پس‌زمینه تیره
-        if (e.target.classList.contains('modal-overlay')) {
-            e.target.classList.remove('active');
-            document.body.style.overflow = '';
-            return;
+        if (e.target.matches('dialog.modal-box')) {
+            const rect = e.target.getBoundingClientRect();
+            if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+                e.target.close();
+            }
+        }
+
+        const details = e.target.closest('.row-details-toggle');
+        if (details) {
+            const open = details.closest('tr').classList.toggle('show-row-details');
+            details.setAttribute('aria-expanded', String(open));
+            details.textContent = open ? 'بستن جزئیات' : 'نمایش جزئیات';
         }
     });
 
@@ -260,6 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!input) return;
             const isPassword = input.type === 'password';
             input.type = isPassword ? 'text' : 'password';
+            btn.setAttribute('aria-pressed', String(isPassword));
             btn.innerHTML = isPassword 
                 ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"></path></svg>'
                 : '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>';

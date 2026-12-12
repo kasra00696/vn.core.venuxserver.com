@@ -102,7 +102,7 @@ function getModuleSvgIcon($key) {
 <!-- هدر بخش ماژول‌ها -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت ماژول‌ها و افزونه‌ها</h1>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت ماژول‌ها و افزونه‌ها</h2>
         <p class="text-xs text-[var(--text-secondary)]">معماری تفکیک‌پذیر، روشن/خاموش‌سازی آنی ماژول‌ها بدون دست‌کاری یا اختلال در هسته اصلی</p>
     </div>
     <div class="flex items-center gap-2">
@@ -183,6 +183,9 @@ function getModuleSvgIcon($key) {
 
 <!-- شبکه نمایش ماژول‌ها -->
 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <?php if (!VenuxModuleManager::isStatusAvailable()): ?>
+        <p role="status">وضعیت ماژول‌ها موقتاً در دسترس نیست.</p>
+    <?php endif; ?>
     <?php foreach ($modules as $mod): ?>
         <?php 
             $isEnabled = !empty($mod['is_enabled']);
@@ -210,7 +213,9 @@ function getModuleSvgIcon($key) {
                     </div>
 
                     <div>
-                        <?php if ($isEnabled): ?>
+                        <?php if (!$mod['status_available']): ?>
+                            <span>وضعیت نامشخص</span>
+                        <?php elseif ($isEnabled): ?>
                             <span class="px-3 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center gap-1.5">
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                 <span>فعال</span>
@@ -252,6 +257,7 @@ function getModuleSvgIcon($key) {
                     <?php endif; ?>
                 </div>
 
+                <?php if ($mod['status_available']): ?>
                 <form method="POST" action="modules.php" class="m-0">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="toggle_module" value="1">
@@ -268,6 +274,7 @@ function getModuleSvgIcon($key) {
                         </button>
                     <?php endif; ?>
                 </form>
+                <?php endif; ?>
             </div>
 
         </div>
@@ -277,8 +284,7 @@ function getModuleSvgIcon($key) {
 <!-- ============================================================= -->
 <!-- مودال نمایش مستندات ماژول (Markdown Doc Reader)               -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="docModal">
-    <div class="modal-box" style="max-width: 850px;">
+<dialog class="modal-box" id="docModal" aria-labelledby="docModalTitle" style="max-width: min(850px, calc(100% - 2rem));">
         <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-4">
             <h3 id="docModalTitle" class="text-sm font-bold text-[var(--text-primary)]">مستندات ماژول</h3>
             <button type="button" onclick="closeDocModal()" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
@@ -300,8 +306,7 @@ function getModuleSvgIcon($key) {
                 بستن پنجره
             </button>
         </div>
-    </div>
-</div>
+</dialog>
 
 <script>
     let rawDocMarkdown = '';
@@ -363,7 +368,7 @@ function getModuleSvgIcon($key) {
 
         escaped = escaped.replace(/^### (.*$)/gim, '<h3 class="text-sm font-bold text-[var(--text-primary)] mt-3 mb-1">$1</h3>');
         escaped = escaped.replace(/^## (.*$)/gim, '<h2 class="text-base font-extrabold text-[var(--text-primary)] mt-4 mb-2 pb-1 border-b border-[var(--border-subtle)]">$1</h2>');
-        escaped = escaped.replace(/^# (.*$)/gim, '<h1 class="text-lg font-black text-[var(--text-primary)] mt-4 mb-2 pb-1 border-b border-[var(--border-subtle)]">$1</h1>');
+        escaped = escaped.replace(/^# (.*$)/gim, '<h2 class="text-lg font-black text-[var(--text-primary)] mt-4 mb-2 pb-1 border-b border-[var(--border-subtle)]">$1</h2>');
         escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<b class="font-bold text-[var(--text-primary)]">$1</b>');
         escaped = escaped.replace(/^> (.*$)/gim, '<blockquote class="pr-3 border-r-2 border-[var(--accent-vivid)] text-[var(--text-muted)] my-2 italic">$1</blockquote>');
         escaped = escaped.replace(/^\s*[-*]\s+(.*$)/gim, '<li class="mr-4 list-disc">$1</li>');

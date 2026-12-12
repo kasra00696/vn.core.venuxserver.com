@@ -60,12 +60,17 @@ $errMap = [
     'invalid_data'       => 'اطلاعات ارسالی نامعتبر یا ناقص است.',
     'module_save_failed' => 'وضعیت ماژول ذخیره نشد. وضعیت اتصال پایگاه داده و لاگ PHP را بررسی کنید.',
     'wallet_adjustment_failed' => 'تغییر موجودی کیف پول ثبت نشد.',
+    'balance_changed'    => 'موجودی تغییر کرده است. مبلغ و تراز را دوباره بررسی کنید.',
+    'adjustment_mismatch' => 'این درخواست قبلاً با اطلاعات دیگری ثبت شده است.',
     'insufficient_funds' => 'موجودی کیف پول کاربر برای کسر کافی نیست.',
     'csrf_error'         => 'خطای امنیتی CSRF: توکن امنیتی نامعتبر یا منقضی شده است. لطفاً صفحه را تازه‌سازی نمایید.'
 ];
 
 $displaySuccess = $msgMap[$alertSuccess] ?? $alertSuccess;
 $displayError = $errMap[$alertError] ?? $alertError;
+$adjustmentReference = $_GET['ref'] ?? '';
+$showAdjustmentReference = $alertSuccess === 'wallet_adjusted' && is_string($adjustmentReference)
+    && preg_match('/^ADJ-[a-f0-9]{64}$/D', $adjustmentReference);
 
 // نگاشت آیکون‌های وکتور خطی مونوکروم (Strict Zero-Emoji Rule)
 function getVenuxNavSvg($key) {
@@ -132,28 +137,7 @@ function getVenuxNavSvg($key) {
     </style>
 
     <!-- کتابخانه Tailwind CSS جهت استایل‌دهی فلوئید و مدرن -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        cream: {
-                            base: '#EFE7DB',
-                            surface: '#F8F3EA',
-                            card: '#FAF6EF',
-                        },
-                        navy: {
-                            base: '#070B16',
-                            surface: '#0E1726',
-                            card: '#0F1B2E',
-                        }
-                    }
-                }
-            }
-        };
-    </script>
+    <link rel="stylesheet" href="/assets/css/tailwind.css">
     <link rel="stylesheet" href="../assets/css/style.css">
     
     <style>
@@ -214,7 +198,7 @@ function getVenuxNavSvg($key) {
         }
     </style>
 </head>
-<body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased select-none flex w-full relative overflow-x-hidden">
+<body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-hidden">
     <a class="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
 
     <!-- ===================================================================== -->
@@ -539,7 +523,11 @@ function getVenuxNavSvg($key) {
             <?php if (!empty($displaySuccess)): ?>
                 <div class="flex items-center gap-3 p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 text-xs font-bold shadow-sm">
                     <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
-                    <span><?= htmlspecialchars($displaySuccess, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span><?= htmlspecialchars($displaySuccess, ENT_QUOTES, 'UTF-8'); ?>
+                        <?php if ($showAdjustmentReference): ?>
+                            شماره ثبت <bdi class="break-all"><?= htmlspecialchars($adjustmentReference) ?></bdi>
+                        <?php endif; ?>
+                    </span>
                 </div>
             <?php endif; ?>
 

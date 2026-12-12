@@ -12,6 +12,7 @@ $currentPage = 'invoices.php';
 require_once __DIR__ . '/../includes/auth.php';
 requireAdminPermission('finance.view');
 require_once __DIR__ . '/layout_header.php';
+require_once __DIR__ . '/data_status.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
 if (!VenuxModuleManager::isModuleEnabled('payment_zarinpal')) {
@@ -58,7 +59,7 @@ if (!empty($search)) {
 $whereSql = !empty($whereClauses) ? "WHERE " . implode(" AND ", $whereClauses) : "";
 
 // شمارش کل فاکتورها
-try {
+$totalRecords = readControlData('invoice-count', static function () use ($pdo, $whereSql, $params) {
     $countStmt = $pdo->prepare("
         SELECT COUNT(*) 
         FROM invoices i 
@@ -66,18 +67,15 @@ try {
         {$whereSql}
     ");
     $countStmt->execute($params);
-    $totalRecords = (int)$countStmt->fetchColumn();
-} catch (Throwable $e) {
-    $totalRecords = 0;
-}
+    return (int)$countStmt->fetchColumn();
+});
 
-$totalPages = max(1, (int)ceil($totalRecords / $perPage));
+$totalPages = max(1, (int)ceil(($totalRecords ?? 0) / $perPage));
 $page = min($page, $totalPages);
 $offset = ($page - 1) * $perPage;
 
 // دریافت لیست فاکتورها
-$invoices = [];
-try {
+$invoices = $totalRecords === null ? null : readControlData('invoice-list', static function () use ($pdo, $whereSql, $params, $perPage, $offset) {
     $querySql = "
         SELECT i.*, u.username, u.display_name, u.email, u.phone,
                TIMESTAMPDIFF(SECOND, NOW(), i.expires_at) AS checkout_seconds
@@ -89,31 +87,25 @@ try {
     ";
     $stmt = $pdo->prepare($querySql);
     $stmt->execute($params);
-    $invoices = $stmt->fetchAll();
-} catch (Throwable $e) {
-    $invoices = [];
-}
+    return $stmt->fetchAll();
+});
+$listSource = $totalRecords === null ? 'invoice-count' : 'invoice-list';
 
 // آمار کلی
-$stats = [
-    'total'   => 0,
-    'paid'    => 0,
-    'pending' => 0,
-    'expired' => 0
-];
-try {
+$stats = readControlData('invoice-stats', static function () use ($pdo) {
     $stats['total']   = (int)$pdo->query("SELECT COUNT(*) FROM invoices")->fetchColumn();
     $stats['paid']    = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'paid'")->fetchColumn();
     $stats['pending'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'pending' AND expires_at > NOW()")->fetchColumn();
     $stats['expired'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'expired' OR (status = 'pending' AND expires_at <= NOW())")->fetchColumn();
-} catch (Throwable $e) {}
+    return $stats;
+});
 ?>
 
 <!-- هدر فاکتورها -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">Invoices Management</h1>
-        <p class="text-xs text-[var(--text-secondary)]">پایش بلادرنگ فاکتورهای ۱۰ دقیقه‌ای، وضعیت تسویه درگاه شاپرک زرین‌پال و کال‌بک‌ها</p>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت فاکتورها</h2>
+        <p class="text-xs text-[var(--text-secondary)]">پایش فاکتورهای ۱۰ دقیقه‌ای، وضعیت تسویه درگاه شاپرک زرین‌پال و کال‌بک‌ها</p>
     </div>
 
     <div class="flex items-center gap-2">
@@ -135,7 +127,7 @@ try {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($stats['total']); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($stats['total'] ?? null, 'invoice-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">فاکتور ثبت‌شده در سیستم</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -151,7 +143,7 @@ try {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-emerald-600 font-mono"><?= number_format($stats['paid']); ?></span>
+            <span class="text-2xl font-black text-emerald-600 font-mono"><?= controlMetric($stats['paid'] ?? null, 'invoice-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تسویه‌شده با شاپرک</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-emerald-600 font-bold">
@@ -167,7 +159,7 @@ try {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-amber-600 font-mono"><?= number_format($stats['pending']); ?></span>
+            <span class="text-2xl font-black text-amber-600 font-mono"><?= controlMetric($stats['pending'] ?? null, 'invoice-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">در بازه ۱۰ دقیقه‌ای فعال</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -183,7 +175,7 @@ try {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-red-500 font-mono"><?= number_format($stats['expired']); ?></span>
+            <span class="text-2xl font-black text-red-500 font-mono"><?= controlMetric($stats['expired'] ?? null, 'invoice-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">پایان مهلت پرداخت</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -231,11 +223,11 @@ try {
             <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
             <h3 class="text-sm font-bold text-[var(--text-primary)]">فهرست فاکتورهای ۱۰ دقیقه‌ای</h3>
         </div>
-        <span class="text-xs text-[var(--text-muted)] font-mono">تعداد: <?= number_format($totalRecords); ?> &bull; صفحه <?= $page; ?> از <?= $totalPages; ?></span>
+        <span class="text-xs text-[var(--text-muted)] font-mono"><?php if ($invoices !== null): ?>تعداد <?= number_format($totalRecords) ?> &bull; صفحه <?= $page ?> از <?= $totalPages ?><?php endif; ?></span>
     </div>
 
     <div class="overflow-x-auto">
-        <table class="w-full text-xs">
+        <table class="responsive-admin-table w-full text-xs">
             <thead>
                 <tr class="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                     <th class="pb-3 font-semibold text-right">شماره فاکتور</th>
@@ -249,7 +241,9 @@ try {
                 </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border-subtle)]">
-                <?php if (empty($invoices)): ?>
+                <?php if ($invoices === null): ?>
+                    <tr><td colspan="8" class="py-10 text-center" role="status"><?= htmlspecialchars(controlDataUnavailable($listSource)) ?></td></tr>
+                <?php elseif (!$invoices): ?>
                     <tr>
                         <td colspan="8" class="py-10 text-center text-[var(--text-muted)]">
                             هیچ فاکتوری با مشخصات جستجوشده یافت نشد.
@@ -264,12 +258,12 @@ try {
                             $invToman  = (int)($inv['amount_irr'] / 10);
                         ?>
                         <tr>
-                            <td class="py-3 text-right align-middle">
+                            <td data-column="شماره فاکتور" class="py-3 text-right align-middle">
                                 <span class="font-bold font-mono text-[var(--text-primary)] block"><?= htmlspecialchars($inv['invoice_num']); ?></span>
                                 <span class="text-[10px] text-[var(--text-muted)] line-clamp-1 max-w-xs"><?= htmlspecialchars($inv['description'] ?: '—'); ?></span>
                             </td>
 
-                            <td class="py-3 text-right align-middle">
+                            <td data-column="کاربر / مشتری" data-detail class="py-3 text-right align-middle">
                                 <?php if ($inv['username']): ?>
                                     <a href="user_detail.php?id=<?= $inv['user_id']; ?>" class="font-bold text-[var(--text-primary)] hover:text-[var(--accent-vivid)] block"><?= htmlspecialchars($inv['display_name'] ?: $inv['username']); ?></a>
                                     <span class="text-[10px] text-[var(--text-muted)] font-mono">@<?= htmlspecialchars($inv['username']); ?></span>
@@ -278,17 +272,17 @@ try {
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono font-bold text-[var(--text-primary)]">
+                            <td data-column="مبلغ (تومان)" class="py-3 text-center align-middle font-mono font-bold text-[var(--text-primary)]">
                                 <?= number_format($invToman); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="سرویس مبدا" data-detail class="py-3 text-center align-middle">
                                 <span class="px-2 py-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[10px] font-mono text-[var(--text-secondary)] inline-flex items-center justify-center">
                                     <?= htmlspecialchars($inv['client_id']); ?>
                                 </span>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="وضعیت" class="py-3 text-center align-middle">
                                 <?php if ($inv['status'] === 'paid'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">پرداخت موفق</span>
                                 <?php elseif ($isExpired): ?>
@@ -302,7 +296,7 @@ try {
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[11px]">
+                            <td data-column="شناسه زرین‌پال / رهگیری" data-detail class="py-3 text-center align-middle font-mono text-[11px]">
                                 <?php if ($inv['payment_ref_id']): ?>
                                     <div class="text-emerald-600 font-bold">Ref: <?= htmlspecialchars($inv['payment_ref_id']); ?></div>
                                 <?php endif; ?>
@@ -311,14 +305,16 @@ try {
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
+                            <td data-column="مهلت ۱۰ دقیقه" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
                                 <?= date('Y/m/d H:i', strtotime($inv['expires_at'])); ?>
                             </td>
 
-                            <td class="py-3 text-left align-middle">
+                            <td data-column="عملیات" class="py-3 text-left align-middle">
                                 <a href="../pay.php?invoice=<?= urlencode($inv['invoice_num']); ?>" target="_blank" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-vivid)] text-xs font-bold inline-flex items-center justify-center">
                                     صفحه پرداخت ←
                                 </a>
+
+                                <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -328,7 +324,7 @@ try {
     </div>
 
     <!-- صفحه‌بندی -->
-    <?php if ($totalPages > 1): ?>
+    <?php if ($invoices !== null && $totalPages > 1): ?>
         <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
             <div>نمایش صفحه <?= $page; ?> از <?= $totalPages; ?> (کل فاکتورها: <?= number_format($totalRecords); ?>)</div>
             <div class="flex items-center gap-1.5">

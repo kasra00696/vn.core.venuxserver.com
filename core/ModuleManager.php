@@ -12,13 +12,15 @@ class VenuxModuleManager
 {
     private static ?PDO $pdo = null;
     private static array $modulesCache = [];
+    private static bool $moduleStatusAvailable = true;
 
     /**
      * مقداردهی اولیه موتور ماژولار با اتصال PDO
      */
     public static function init(?PDO $pdo = null): void
     {
-        if ($pdo) {
+        if ($pdo && $pdo !== self::$pdo) {
+            self::$modulesCache = [];
             self::$pdo = $pdo;
         } elseif (self::$pdo === null && function_exists('getDBConnection')) {
             self::$pdo = getDBConnection();
@@ -48,11 +50,13 @@ class VenuxModuleManager
             return [];
         }
 
-        // واکشی وضعیت‌های ذخیره‌شده از دیتابیس و فایل پشتیبان محلی
+        // Database rows override legacy file entries and manifest defaults.
+        self::$moduleStatusAvailable = self::$pdo !== null;
         $dbStatus = [];
         $statusFile = self::getStatusFilePath();
         if (file_exists($statusFile)) {
-            $dbStatus = json_decode(file_get_contents($statusFile), true) ?: [];
+            $legacyStatus = json_decode(file_get_contents($statusFile), true);
+            $dbStatus = is_array($legacyStatus) ? $legacyStatus : [];
         }
 
         if (self::$pdo) {
@@ -61,7 +65,11 @@ class VenuxModuleManager
                 while ($row = $stmt->fetch()) {
                     $dbStatus[$row['module_key']] = (bool)$row['is_enabled'];
                 }
-            } catch (Throwable $e) {}
+            } catch (Throwable $e) {
+                self::$moduleStatusAvailable = false;
+                $event = bin2hex(random_bytes(6));
+                error_log("Module status [{$event}]: " . $e->getMessage());
+            }
         }
 
         $modules = [];
@@ -87,7 +95,8 @@ class VenuxModuleManager
                     'author'          => $json['author'] ?? 'Venux Core Team',
                     'icon'            => $json['icon'] ?? 'module',
                     'category'        => $json['category'] ?? 'عمومی',
-                    'is_enabled'      => $isEnabled,
+                    'is_enabled'      => self::$moduleStatusAvailable && $isEnabled,
+                    'status_available' => self::$moduleStatusAvailable,
                     'settings_url'    => $json['settings_url'] ?? null,
                     'menu'            => $json['menu'] ?? null,
                     'has_usage_doc'   => file_exists($modulePath . '/doc_usage.md'),
@@ -159,39 +168,12 @@ class VenuxModuleManager
             self::getAvailableModules();
         }
 
-        if (isset(self::$modulesCache[$moduleKey])) {
-            return (bool)self::$modulesCache[$moduleKey]['is_enabled'];
-        }
+        return self::$modulesCache[$moduleKey]['is_enabled'] ?? false;
+    }
 
-        // ۱. بررسی مستقیم دیتابیس
-        if (self::$pdo) {
-            try {
-                $stmt = self::$pdo->prepare("SELECT is_enabled FROM `system_modules` WHERE module_key = ? LIMIT 1");
-                $stmt->execute([$moduleKey]);
-                $val = $stmt->fetchColumn();
-                if ($val !== false) {
-                    return (bool)$val;
-                }
-            } catch (Throwable $e) {}
-        }
-
-        // ۲. بررسی فایل پشتیبان وضعیت
-        $statusFile = self::getStatusFilePath();
-        if (file_exists($statusFile)) {
-            $statusMap = json_decode(file_get_contents($statusFile), true) ?: [];
-            if (isset($statusMap[$moduleKey])) {
-                return (bool)$statusMap[$moduleKey];
-            }
-        }
-
-        // ۳. بررسی مقدار پیش‌فرض فایل ماژول
-        $metaFile = self::getModulesDir() . '/' . $moduleKey . '/module.json';
-        if (file_exists($metaFile)) {
-            $json = json_decode(file_get_contents($metaFile), true) ?: [];
-            return (bool)($json['default_enabled'] ?? true);
-        }
-
-        return false;
+    public static function isStatusAvailable(): bool
+    {
+        return self::$moduleStatusAvailable;
     }
 
     /**

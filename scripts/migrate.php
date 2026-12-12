@@ -1,0 +1,42 @@
+<?php
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$command = $argv[1] ?? '';
+if (!in_array($command, ['apply', 'check'], true)) {
+    fwrite(STDERR, "Usage: php scripts/migrate.php apply|check [installed-credentials.php]\n");
+    exit(2);
+}
+
+try {
+    if (isset($argv[2])) {
+        if (!is_file($argv[2]) || !is_readable($argv[2])) {
+            throw new RuntimeException('Cannot read the installed database credentials file.');
+        }
+        require_once $argv[2];
+    }
+    require_once __DIR__ . '/../config/database.php';
+    require_once __DIR__ . '/../includes/schema_migrations.php';
+    if (DB_NAME === '' || DB_USER === '') {
+        throw new RuntimeException('Database credentials are missing.');
+    }
+    $pdo = connectCoreDatabase(DB_HOST, (string)DB_PORT, DB_NAME, DB_USER, DB_PASS);
+    if ($command === 'apply') {
+        applyCoreMigrations($pdo);
+    }
+    $pending = corePendingMigrations($pdo);
+    if ($pending) {
+        fwrite(STDERR, 'Pending schema migrations: ' . implode(', ', array_keys($pending)) . PHP_EOL);
+        exit(1);
+    }
+    fwrite(STDOUT, "Database schema matches this release.\n");
+} catch (Throwable $e) {
+    fwrite(STDERR, $e->getMessage() . PHP_EOL);
+    if ($e->getPrevious()) {
+        fwrite(STDERR, $e->getPrevious()->getMessage() . PHP_EOL);
+    }
+    exit(1);
+}

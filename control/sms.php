@@ -12,6 +12,7 @@ $currentPage = 'sms.php';
 require_once __DIR__ . '/../includes/auth.php';
 requireAdminPermission('sms.view');
 require_once __DIR__ . '/layout_header.php';
+require_once __DIR__ . '/data_status.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
 if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')) {
@@ -74,16 +75,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif (isset($_POST['send_manual_sms']) && $canManageSms) {
         $targetMode = $_POST['send_mode'] ?? 'simple';
-        $receptor   = trim($_POST['manual_receptor'] ?? '');
-        $userIdVal  = !empty($_POST['manual_user_id']) ? (int)$_POST['manual_user_id'] : null;
-
-        if ($userIdVal && empty($receptor)) {
-            $uStmt = $pdo->prepare("SELECT phone FROM users WHERE id = ?");
+        $receptor = is_string($_POST['manual_receptor'] ?? null) ? trim($_POST['manual_receptor']) : '';
+        $userIdVal = filter_var($_POST['manual_user_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+        $recipientChanged = false;
+        if ($userIdVal !== null) {
+            $uStmt = $pdo->prepare('SELECT phone FROM users WHERE id = ?');
             $uStmt->execute([$userIdVal]);
-            $receptor = (string)$uStmt->fetchColumn();
+            $storedPhone = (string)$uStmt->fetchColumn();
+            $recipientChanged = $storedPhone === '' || $storedPhone !== $receptor;
         }
 
-        if (empty($receptor)) {
+        if ($recipientChanged) {
+            $errorMsg = 'شمارهٔ کاربر تغییر کرده است. گیرنده را دوباره انتخاب کنید.';
+        } elseif (empty($receptor)) {
             $errorMsg = 'شماره موبایل گیرنده پیامک وارد نشده است.';
         } elseif ($targetMode === 'lookup') {
             $tpl    = trim($_POST['lookup_template'] ?? '');
@@ -159,7 +163,7 @@ if (!empty($search)) {
 
 $whereSql = !empty($whereClauses) ? "WHERE " . implode(" AND ", $whereClauses) : "";
 
-try {
+$totalRecords = readControlData('sms-count', static function () use ($pdo, $whereSql, $params) {
     $countStmt = $pdo->prepare("
         SELECT COUNT(*) 
         FROM sms_logs s 
@@ -167,17 +171,14 @@ try {
         {$whereSql}
     ");
     $countStmt->execute($params);
-    $totalRecords = (int)$countStmt->fetchColumn();
-} catch (Throwable $e) {
-    $totalRecords = 0;
-}
+    return (int)$countStmt->fetchColumn();
+});
 
-$totalPages = max(1, (int)ceil($totalRecords / $perPage));
+$totalPages = max(1, (int)ceil(($totalRecords ?? 0) / $perPage));
 $page = min($page, $totalPages);
 $offset = ($page - 1) * $perPage;
 
-$smsLogs = [];
-try {
+$smsLogs = $totalRecords === null ? null : readControlData('sms-list', static function () use ($pdo, $whereSql, $params, $perPage, $offset) {
     $logQuery = "
         SELECT s.*, u.username, u.display_name 
         FROM sms_logs s 
@@ -188,52 +189,32 @@ try {
     ";
     $stmt = $pdo->prepare($logQuery);
     $stmt->execute($params);
-    $smsLogs = $stmt->fetchAll();
-} catch (Throwable $e) {
-    $smsLogs = [];
-}
+    return $stmt->fetchAll();
+});
+$listSource = $totalRecords === null ? 'sms-count' : 'sms-list';
 
-$stats = [
-    'total'     => 0,
-    'sent'      => 0,
-    'failed'    => 0,
-    'delivered' => 0
-];
-try {
+$stats = readControlData('sms-stats', static function () use ($pdo) {
     $stats['total']     = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs")->fetchColumn();
     $stats['sent']      = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('sent', 'delivered')")->fetchColumn();
     $stats['failed']    = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status = 'failed'")->fetchColumn();
     $stats['delivered'] = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status = 'delivered'")->fetchColumn();
-} catch (Throwable $e) {}
+    return $stats;
+});
 
-$usersWithPhone = [];
-try {
-    $usersWithPhone = $pdo->query("
-        SELECT id, username, display_name, phone 
-        FROM users 
-        WHERE phone IS NOT NULL AND phone != '' 
-        ORDER BY id DESC 
-        LIMIT 100
-    ")->fetchAll();
-} catch (Throwable $e) {}
-
-$targetUserId = (int)($_GET['user_id'] ?? 0);
-$prefillPhone = '';
-if ($targetUserId > 0) {
-    foreach ($usersWithPhone as $u) {
-        if ((int)$u['id'] === $targetUserId) {
-            $prefillPhone = $u['phone'];
-            break;
-        }
-    }
+$targetUserId = filter_var($_GET['user_id'] ?? null, FILTER_VALIDATE_INT) ?: 0;
+$prefillRecipient = null;
+if ($canManageSms && $targetUserId > 0) {
+    $lookup = $pdo->prepare("SELECT id, username, display_name, phone FROM users WHERE id = ? AND phone <> ''");
+    $lookup->execute([$targetUserId]);
+    $prefillRecipient = $lookup->fetch() ?: null;
 }
 ?>
 
 <!-- هدر ماژول پیامک -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">Kavenegar SMS Hub</h1>
-        <p class="text-xs text-[var(--text-secondary)]">ارسال پیامک تکی، کدهای اعتبارسنجی OTP الگو و پایش بلادرنگ وضعیت پیام‌ها</p>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت پیامک</h2>
+        <p class="text-xs text-[var(--text-secondary)]">ارسال پیامک تکی، کدهای اعتبارسنجی OTP الگو و پایش وضعیت پیام‌ها</p>
     </div>
 </div>
 
@@ -320,7 +301,7 @@ if ($targetUserId > 0) {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-emerald-600 font-mono"><?= number_format($stats['sent']); ?></span>
+            <span class="text-2xl font-black text-emerald-600 font-mono"><?= controlMetric($stats['sent'] ?? null, 'sms-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">پیامک ارسال‌شده</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-emerald-600 font-bold">
@@ -336,7 +317,7 @@ if ($targetUserId > 0) {
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-red-500 font-mono"><?= number_format($stats['failed']); ?></span>
+            <span class="text-2xl font-black text-red-500 font-mono"><?= controlMetric($stats['failed'] ?? null, 'sms-stats'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">خطای تحویل یا بلک‌لیست</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -458,6 +439,7 @@ if ($targetUserId > 0) {
             <form method="POST" class="space-y-3 text-xs" id="manualSmsForm">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="send_manual_sms" value="1">
+                <input type="hidden" name="manual_user_id" id="manualSmsUserId" value="<?= (int)($prefillRecipient['id'] ?? 0) ?: '' ?>">
 
                 <div class="flex items-center gap-4">
                     <label class="flex items-center gap-1.5 cursor-pointer">
@@ -470,9 +452,18 @@ if ($targetUserId > 0) {
                     </label>
                 </div>
 
+                <?php if ($canManageSms): ?>
+                <div class="space-y-2">
+                    <label for="smsUserSearch" class="block font-bold text-[var(--text-secondary)]">جست‌وجوی گیرنده با نام یا شماره</label>
+                    <input type="search" id="smsUserSearch" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" autocomplete="off">
+                    <div id="smsSearchResults" class="grid gap-1" role="group" aria-label="نتایج جست‌وجو"></div>
+                    <p id="smsSearchStatus" role="status"><?= $prefillRecipient ? htmlspecialchars(($prefillRecipient['display_name'] ?: $prefillRecipient['username']) . ' — ' . $prefillRecipient['phone']) : '' ?></p>
+                </div>
+                <?php endif; ?>
+
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل گیرنده *</label>
-                    <input type="text" name="manual_receptor" id="manualReceptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($prefillPhone); ?>" placeholder="09121234567" dir="ltr" required>
+                    <label for="manualReceptor" class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل گیرنده *</label>
+                    <input type="text" name="manual_receptor" id="manualReceptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($prefillRecipient['phone'] ?? ''); ?>" placeholder="09121234567" dir="ltr" required>
                 </div>
 
                 <div id="simpleSendFields">
@@ -514,11 +505,11 @@ if ($targetUserId > 0) {
             <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
             <h3 class="text-sm font-bold text-[var(--text-primary)]">دفترکل لاگ‌ها و پیامک‌های ارسالی</h3>
         </div>
-        <span class="text-xs text-[var(--text-muted)] font-mono">تعداد: <?= number_format($totalRecords); ?> &bull; صفحه <?= $page; ?> از <?= $totalPages; ?></span>
+        <span class="text-xs text-[var(--text-muted)] font-mono"><?php if ($smsLogs !== null): ?>تعداد <?= number_format($totalRecords) ?> &bull; صفحه <?= $page ?> از <?= $totalPages ?><?php endif; ?></span>
     </div>
 
     <div class="overflow-x-auto">
-        <table class="w-full text-xs">
+        <table class="responsive-admin-table w-full text-xs">
             <thead>
                 <tr class="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                     <th class="pb-3 font-semibold text-center">شناسه</th>
@@ -532,7 +523,9 @@ if ($targetUserId > 0) {
                 </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border-subtle)]">
-                <?php if (empty($smsLogs)): ?>
+                <?php if ($smsLogs === null): ?>
+                    <tr><td colspan="8" class="py-10 text-center" role="status"><?= htmlspecialchars(controlDataUnavailable($listSource)) ?></td></tr>
+                <?php elseif (!$smsLogs): ?>
                     <tr>
                         <td colspan="8" class="py-10 text-center text-[var(--text-muted)]">
                             هیچ پیامکی ثبت نشده است.
@@ -541,16 +534,16 @@ if ($targetUserId > 0) {
                 <?php else: ?>
                     <?php foreach ($smsLogs as $log): ?>
                         <tr>
-                            <td class="py-3 text-center align-middle font-mono text-[var(--text-muted)]">#<?= $log['id']; ?></td>
+                            <td data-column="شناسه" data-detail class="py-3 text-center align-middle font-mono text-[var(--text-muted)]">#<?= $log['id']; ?></td>
 
-                            <td class="py-3 text-right align-middle">
+                            <td data-column="گیرنده / کاربر" class="py-3 text-right align-middle">
                                 <span class="font-bold font-mono text-[var(--text-primary)] block"><?= htmlspecialchars($log['receptor']); ?></span>
                                 <?php if ($log['username']): ?>
                                     <span class="text-[10px] text-[var(--text-muted)] font-mono">@<?= htmlspecialchars($log['username']); ?></span>
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="نوع پیامک" data-detail class="py-3 text-center align-middle">
                                 <?php if ($log['type'] === 'lookup'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/10 text-purple-600 inline-flex items-center justify-center">الگو (Lookup)</span>
                                 <?php else: ?>
@@ -558,18 +551,18 @@ if ($targetUserId > 0) {
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-right align-middle max-w-xs text-xs text-[var(--text-secondary)]">
+                            <td data-column="متن ارسالی" data-detail class="py-3 text-right align-middle max-w-xs text-xs text-[var(--text-secondary)]">
                                 <div><?= htmlspecialchars($log['message']); ?></div>
                                 <?php if (!empty($log['error_message'])): ?>
                                     <div class="text-red-500 text-[10px] mt-0.5"><?= htmlspecialchars($log['error_message']); ?></div>
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[11px] text-[var(--text-muted)]">
+                            <td data-column="خط فرستنده" data-detail class="py-3 text-center align-middle font-mono text-[11px] text-[var(--text-muted)]">
                                 <?= htmlspecialchars($log['sender'] ?: '—'); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="وضعیت" class="py-3 text-center align-middle">
                                 <?php if ($log['status'] === 'sent' || $log['status'] === 'delivered'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">ارسال‌شده</span>
                                 <?php elseif ($log['status'] === 'failed'): ?>
@@ -577,13 +570,15 @@ if ($targetUserId > 0) {
                                 <?php else: ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 inline-flex items-center justify-center"><?= htmlspecialchars($log['status']); ?></span>
                                 <?php endif; ?>
+
+                                <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
+                            <td data-column="کد پیگیری" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
                                 <?= htmlspecialchars($log['kavenegar_message_id'] ?: '—'); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
+                            <td data-column="زمان ثبت" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
                                 <?= date('Y/m/d H:i', strtotime($log['created_at'])); ?>
                             </td>
                         </tr>
@@ -594,7 +589,7 @@ if ($targetUserId > 0) {
     </div>
 
     <!-- صفحه‌بندی -->
-    <?php if ($totalPages > 1): ?>
+    <?php if ($smsLogs !== null && $totalPages > 1): ?>
         <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
             <div>نمایش صفحه <?= $page; ?> از <?= $totalPages; ?> (کل لاگ‌ها: <?= number_format($totalRecords); ?>)</div>
             <div class="flex items-center gap-1.5">
@@ -617,6 +612,57 @@ if ($targetUserId > 0) {
 </div>
 
 <script>
+const smsSearch = document.getElementById('smsUserSearch');
+if (smsSearch) {
+    const results = document.getElementById('smsSearchResults');
+    const status = document.getElementById('smsSearchStatus');
+    const phone = document.getElementById('manualReceptor');
+    const userId = document.getElementById('manualSmsUserId');
+    let timer;
+    let searchVersion = 0;
+    let selected = status.textContent.trim();
+    phone.addEventListener('input', () => {
+        userId.value = '';
+        selected = '';
+        status.textContent = '';
+    });
+    smsSearch.addEventListener('input', () => {
+        clearTimeout(timer);
+        const version = ++searchVersion;
+        const query = smsSearch.value.trim();
+        results.replaceChildren();
+        status.textContent = selected;
+        if (!query) return;
+        timer = setTimeout(async () => {
+            try {
+                const response = await fetch('api_users.php?scope=sms&q=' + encodeURIComponent(query));
+                if (!response.ok) throw new Error('Search failed');
+                const users = await response.json();
+                if (version !== searchVersion) return;
+                status.textContent = users.length ? selected : 'گیرنده‌ای پیدا نشد.';
+                for (const user of users) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'p-2 text-start border border-[var(--border-subtle)] rounded-lg';
+                    button.textContent = (user.display_name || user.username) + ' (@' + user.username + ') — ' + user.phone;
+                    button.addEventListener('click', () => {
+                        phone.value = user.phone;
+                        userId.value = user.id;
+                        selected = button.textContent;
+                        status.textContent = selected;
+                        smsSearch.value = '';
+                        phone.focus();
+                        results.replaceChildren();
+                    });
+                    results.append(button);
+                }
+            } catch {
+                if (version === searchVersion) status.textContent = 'جست‌وجو موقتاً در دسترس نیست.';
+            }
+        }, 250);
+    });
+}
+
 function toggleSendMode(mode) {
     document.getElementById('simpleSendFields').classList.toggle('hidden', mode === 'lookup');
     document.getElementById('lookupSendFields').classList.toggle('hidden', mode !== 'lookup');

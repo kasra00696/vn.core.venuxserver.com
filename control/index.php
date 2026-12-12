@@ -9,46 +9,48 @@ define('VENUX_CORE', true);
 $pageTitle = 'داشبورد مرکزی ونوکس';
 require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
+require_once __DIR__ . '/data_status.php';
 
 $pdo = getDBConnection();
 $canViewUsers = hasAdminPermission('users.view');
 $canViewFinance = hasAdminPermission('finance.view');
 
 // سنجش بلادرنگ سرعت پاسخ‌دهی دیتابیس
-$dbStart = microtime(true);
-$pdo->query("SELECT 1");
-$dbLatencyMs = round((microtime(true) - $dbStart) * 1000, 1);
+$dbLatencyMs = readControlData('database', static function () use ($pdo) {
+    $dbStart = microtime(true);
+    $pdo->query('SELECT 1');
+    return round((microtime(true) - $dbStart) * 1000, 1);
+});
 
 // ============================================================
 // ۱. شاخص‌های هسته مرکزی (Venux Core Metrics)
 // ============================================================
-$totalUsers = $canViewUsers ? (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn() : 0;
-$verifiedUsers = $canViewUsers ? (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_verified = 1")->fetchColumn() : 0;
-$unverifiedUsers = $canViewUsers ? (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_verified = 0")->fetchColumn() : 0;
-$totalWalletBalance = $canViewFinance ? (int)$pdo->query("SELECT COALESCE(SUM(balance_irr), 0) FROM wallets")->fetchColumn() : 0;
-$totalTransactions = $canViewFinance ? (int)$pdo->query("SELECT COUNT(*) FROM wallet_transactions")->fetchColumn() : 0;
+$totalUsers = $canViewUsers ? readControlData('users', static fn() => (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn()) : null;
+$verifiedUsers = $canViewUsers ? readControlData('verified-users', static fn() => (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_verified = 1")->fetchColumn()) : null;
+$totalWalletBalance = $canViewFinance ? readControlData('wallet-balance', static fn() => (int)$pdo->query("SELECT COALESCE(SUM(balance_irr), 0) FROM wallets")->fetchColumn()) : null;
+$totalTransactions = $canViewFinance ? readControlData('wallet-transactions', static fn() => (int)$pdo->query("SELECT COUNT(*) FROM wallet_transactions")->fetchColumn()) : null;
 
 // محاسبه مبالغ به تومان (Iran Toman Standard)
-$totalWalletBalanceToman = (int)($totalWalletBalance / 10);
+$totalWalletBalanceToman = $totalWalletBalance === null ? null : intdiv($totalWalletBalance, 10);
 
 // آخرین کاربران ثبت‌نام‌شده در هسته
-$recentUsers = $canViewUsers ? $pdo->query("
-    SELECT u.*, w.balance_irr 
-    FROM users u 
-    LEFT JOIN wallets w ON u.id = w.user_id 
-    ORDER BY u.id DESC 
+$recentUsers = $canViewUsers ? readControlData('recent-users', static fn() => $pdo->query("
+    SELECT u.*, w.balance_irr
+    FROM users u
+    LEFT JOIN wallets w ON u.id = w.user_id
+    ORDER BY u.id DESC
     LIMIT 6
-")->fetchAll() : [];
+")->fetchAll()) : null;
 
 // آخرین تراکنش‌های دفترکل مالی کیف پول‌ها
-$recentTx = $canViewFinance ? $pdo->query("
-    SELECT t.*, u.username, u.display_name 
-    FROM wallet_transactions t 
-    JOIN wallets w ON t.wallet_id = w.id 
-    JOIN users u ON w.user_id = u.id 
-    ORDER BY t.id DESC 
+$recentTx = $canViewFinance ? readControlData('recent-transactions', static fn() => $pdo->query("
+    SELECT t.*, u.username, u.display_name
+    FROM wallet_transactions t
+    JOIN wallets w ON t.wallet_id = w.id
+    JOIN users u ON w.user_id = u.id
+    ORDER BY t.id DESC
     LIMIT 6
-")->fetchAll() : [];
+")->fetchAll()) : null;
 
 // ============================================================
 // ۲. وضعیت ماژول‌های اکوسیستم (Module Status & Stats)
@@ -63,40 +65,14 @@ $isAuthUiEnabled   = VenuxModuleManager::isModuleEnabled('auth_ui');
 $isPwdResetEnabled = VenuxModuleManager::isModuleEnabled('password_reset');
 
 // آمار ماژول پرداخت زرین‌پال
-$invPaid = 0;
-if ($canViewFinance && $isPaymentEnabled) {
-    try {
-        $invPaid    = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'paid'")->fetchColumn();
-    } catch (Throwable $e) {}
-}
-
-// آمار ماژول پیامک کاوه‌نگار
-$smsTotal = 0; $smsSent = 0;
-if ($isSmsEnabled && hasAdminPermission('sms.view')) {
-    try {
-        $smsTotal = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs")->fetchColumn();
-        $smsSent  = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('sent', 'delivered')")->fetchColumn();
-    } catch (Throwable $e) {}
-}
-
-// آمار ماژول بازیابی رمز عبور
-$pwdResetTotal = 0; $pwdResetSuccess = 0;
-if ($isPwdResetEnabled && $canManageSettings) {
-    try {
-        $pwdResetTotal   = (int)$pdo->query("SELECT COUNT(*) FROM password_reset_requests")->fetchColumn();
-        $pwdResetSuccess = (int)$pdo->query("SELECT COUNT(*) FROM password_reset_requests WHERE status = 'used'")->fetchColumn();
-    } catch (Throwable $e) {}
-}
-
-// آمار فعالیت نشست‌های لاگین (Auth UI)
-$authLogsCount = 0;
-if ($canViewUsers) {
-    try {
-        $authLogsCount = (int)$pdo->query("SELECT COUNT(*) FROM user_activity_logs WHERE action IN ('login', 'register') AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)")->fetchColumn();
-    } catch (Throwable $e) {
-        error_log($e->getMessage());
-    }
-}
+$invPaid = $canViewFinance && $isPaymentEnabled ? readControlData('paid-invoices', static fn() =>
+    (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'paid'")->fetchColumn()) : null;
+$smsSent = $isSmsEnabled && hasAdminPermission('sms.view') ? readControlData('sent-sms', static fn() =>
+    (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('sent', 'delivered')")->fetchColumn()) : null;
+$pwdResetSuccess = $isPwdResetEnabled && $canManageSettings ? readControlData('used-password-resets', static fn() =>
+    (int)$pdo->query("SELECT COUNT(*) FROM password_reset_requests WHERE status = 'used'")->fetchColumn()) : null;
+$authLogsCount = $canViewUsers ? readControlData('user-activity', static fn() =>
+    (int)$pdo->query("SELECT COUNT(*) FROM user_activity_logs WHERE action IN ('login', 'register') AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)")->fetchColumn()) : null;
 
 // ============================================================
 // ۳. دریافت آمار واقعی ۷ روز گذشته و ساخت نمودار پویا
@@ -115,11 +91,10 @@ for ($i = 6; $i >= 0; $i--) {
     ];
 }
 
-if ($canViewFinance) {
-    try {
+$chartAvailable = $canViewFinance ? readControlData('invoice-chart', static function () use ($pdo, &$daysMap) {
         $stmt = $pdo->query("
             SELECT DATE(COALESCE(paid_at, created_at)) as day_date, COUNT(*) as cnt, COALESCE(SUM(amount_irr), 0) as sum_irr
-            FROM invoices 
+            FROM invoices
             WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
             GROUP BY DATE(COALESCE(paid_at, created_at))
         ");
@@ -130,10 +105,8 @@ if ($canViewFinance) {
                 $daysMap[$d]['count'] = (int)$row['cnt'];
             }
         }
-    } catch (Throwable $e) {
-        error_log($e->getMessage());
-    }
-}
+    return true;
+}) : null;
 
 // محاسبه مقیاس ارتفاع نمودار
 $maxAmountToman = 0;
@@ -185,14 +158,14 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 <!-- هدر بخش داشبورد مرکزی -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">نمای کلی عملکرد اکوسیستم</h1>
-        <p class="text-xs text-[var(--text-secondary)]">تراز نقدینگی، فعالیت کاربران، و پایش بلادرنگ ماژول‌های اکوسیستم متمرکز ونوکس</p>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">نمای کلی عملکرد اکوسیستم</h2>
+        <p class="text-xs text-[var(--text-secondary)]">تراز نقدینگی، فعالیت کاربران، و پایش ماژول‌های اکوسیستم متمرکز ونوکس</p>
     </div>
     <div class="flex items-center gap-2 self-start sm:self-auto">
         <?php if ($canManageSettings): ?>
         <a href="health.php" class="px-3.5 py-1.5 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 font-bold text-xs flex items-center gap-2 transition-colors" title="پایش سلامت سرور">
             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>پایش بلادرنگ هسته (Realtime)</span>
+            <span>پایش هسته</span>
         </a>
         <?php endif; ?>
     </div>
@@ -200,23 +173,23 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 
 <!-- ردیف بالا: وضعیت زیرساخت + ترند درآمدی واقعی و نمودار وکتور خطی SVG -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    
+
 <?php if ($canManageSettings): ?>
-    <!-- کارت وضعیت بلادرنگ هسته و سلامت سرور (جایگزین المان‌های نمایشی) -->
+    <!-- کارت وضعیت هسته و سلامت سرور (جایگزین المان‌های نمایشی) -->
     <div class="lg:col-span-4 p-6 sm:p-7 rounded-3xl bg-[var(--gold-gradient)] text-[var(--gold-text)] flex flex-col justify-between shadow-lg relative overflow-hidden border border-amber-300/30">
         <div class="flex items-center justify-between mb-4">
             <div class="flex items-center gap-2">
                 <span class="w-7 h-7 rounded-xl bg-black/10 flex items-center justify-center">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                 </span>
-                <span class="text-xs font-bold font-mono">Live Ecosystem Core</span>
+                <span class="text-xs font-bold font-mono">زیرساخت ونوکس</span>
             </div>
             <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-black/10 font-bold font-mono">v2.6</span>
         </div>
 
         <div class="my-3 space-y-2.5">
             <h2 class="text-xl sm:text-2xl font-black leading-tight">
-                وضعیت بلادرنگ زیرساخت هسته
+                وضعیت زیرساخت هسته
             </h2>
             <div class="space-y-2 text-xs opacity-95">
                 <div class="flex items-center justify-between py-1 border-b border-black/10">
@@ -225,11 +198,11 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 </div>
                 <div class="flex items-center justify-between py-1 border-b border-black/10">
                     <span class="font-medium">پایگاه داده MySQL:</span>
-                    <span class="font-mono font-bold text-emerald-900"><?= $dbLatencyMs; ?>ms (متصل)</span>
+                    <span class="font-mono font-bold text-emerald-900"><?= $dbLatencyMs === null ? htmlspecialchars(controlDataUnavailable('database')) : $dbLatencyMs . ' ms (متصل)' ?></span>
                 </div>
                 <div class="flex items-center justify-between py-1">
                     <span class="font-medium">ماژول‌های فعال:</span>
-                    <span class="font-bold font-mono"><?= $activeModulesCount; ?> از <?= $totalModulesCount; ?> سرویس</span>
+                    <span class="font-bold font-mono"><?= VenuxModuleManager::isStatusAvailable() ? $activeModulesCount . ' از ' . $totalModulesCount . ' سرویس' : 'وضعیت ماژول‌ها در دسترس نیست.' ?></span>
                 </div>
             </div>
         </div>
@@ -241,7 +214,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 <span>←</span>
             </a>
             <?php endif; ?>
-            <span class="text-[11px] font-mono opacity-80"><?= $dbLatencyMs; ?>ms Latency</span>
+
         </div>
     </div>
 
@@ -249,7 +222,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 <?php if ($canViewFinance): ?>
     <!-- ترندهای مالی و نمودار وکتور واقعی بر اساس داده‌های دیتابیس (SVG Line Chart) -->
     <div class="lg:col-span-8 p-6 sm:p-7 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] flex flex-col justify-between shadow-sm">
-        
+
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
             <div>
                 <div class="flex items-center gap-2">
@@ -258,7 +231,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 </div>
                 <div class="flex items-baseline gap-3 mt-1.5">
                     <span class="text-2xl sm:text-3xl font-black text-[var(--text-primary)] font-mono">
-                        <?= number_format($sevenDaysSumToman); ?> تومان
+                        <?= controlMetric($chartAvailable ? $sevenDaysSumToman : null, 'invoice-chart', ' تومان') ?>
                     </span>
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 font-mono inline-flex items-center justify-center">
                         مجموع وصولی‌های موفق
@@ -277,7 +250,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </div>
         </div>
 
-        <!-- نمودار وکتور خطی زنده با نقاط داده‌های واقعی -->
+        <?php if ($chartAvailable): ?>
         <div class="w-full h-36 sm:h-44 relative flex items-end pt-2">
             <svg class="w-full h-full overflow-visible" viewBox="0 0 500 110" fill="none" preserveAspectRatio="none">
                 <defs>
@@ -296,12 +269,13 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </svg>
         </div>
 
-        <!-- برچسب‌های زمانی واقعی نمودار -->
+        <!-- برچسب‌های زمانی نمودار -->
         <div class="flex justify-between items-center text-[10px] text-[var(--text-muted)] pt-3 border-t border-[var(--border-subtle)] font-mono">
             <?php foreach ($chartPoints as $pt): ?>
                 <span class="text-center" title="<?= $pt['day']; ?>"><?= $pt['label']; ?></span>
             <?php endforeach; ?>
         </div>
+        <?php endif; ?>
 
     </div>
 
@@ -312,7 +286,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 <!-- ردیف کارت‌های شاخص: کارت اختصاصی تیتانیوم ابسیدین + شاخص‌های آماری -->
 <!-- ============================================================ -->
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-    
+
 <?php if ($canViewFinance): ?>
     <!-- ۱. کارت فوق‌امنیتی تیتانیوم ابسیدین کیف پول (The Obsidian Titanium Rule) -->
     <!-- در هر دو تم دارای پس‌زمینه سالید تیره #0C1527 و متن کاملاً سفید #FFFFFF -->
@@ -329,7 +303,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 
             <div class="my-2">
                 <span class="text-2xl sm:text-3xl font-black tracking-tight text-white font-mono block">
-                    <?= number_format($totalWalletBalanceToman); ?>
+                    <?= controlMetric($totalWalletBalanceToman, 'wallet-balance', '') ?>
                 </span>
                 <span class="text-[11px] text-slate-400 mt-1 block">گردش فعال در حساب اعضای اکوسیستم</span>
             </div>
@@ -340,7 +314,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 <span>مدیریت لجر مالی</span>
                 <span>←</span>
             </a>
-            <span class="text-[10px] text-slate-400 font-mono"><?= number_format($totalTransactions); ?> تراکنش</span>
+            <span class="text-[10px] text-slate-400 font-mono"><?= controlMetric($totalTransactions, 'wallet-transactions', ' تراکنش') ?></span>
         </div>
     </div>
 
@@ -355,12 +329,11 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($totalUsers); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($totalUsers, 'users', '') ?></span>
             <span class="text-xs text-[var(--text-secondary)] block mt-0.5">کاربر در پایگاه داده متمرکز</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
-            <span class="text-emerald-600 font-bold"><?= number_format($verifiedUsers); ?> وریفای‌شده</span>
-            <?php if ($canViewUsers): ?>
+            <span class="text-emerald-600 font-bold"><?= controlMetric($verifiedUsers, 'verified-users', ' تأییدشده') ?></span>
             <a href="users.php" class="text-[var(--accent-vivid)] font-bold">مشاهده هاب ←</a>
         </div>
     </div>
@@ -374,7 +347,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($authLogsCount); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($authLogsCount, 'user-activity', '') ?></span>
             <span class="text-xs text-[var(--text-secondary)] block mt-0.5">ورود و ثبت‌نام با ثبت IP</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
@@ -393,11 +366,12 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= $activeModulesCount; ?> از <?= $totalModulesCount; ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= VenuxModuleManager::isStatusAvailable() ? $activeModulesCount . ' از ' . $totalModulesCount : '—' ?></span>
             <span class="text-xs text-[var(--text-secondary)] block mt-0.5">سرویس‌های ماژولار فعال</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
-            <span class="text-emerald-600 font-bold">آماده پاسخگویی</span>
+            <span><?= VenuxModuleManager::isStatusAvailable() ? 'وضعیت هنگام بارگذاری صفحه' : 'وضعیت ماژول‌ها در دسترس نیست.' ?></span>
+            <?php if ($canManageSettings): ?>
             <a href="modules.php" class="text-[var(--accent-vivid)] font-bold">مدیریت ماژول‌ها ←</a>
             <?php endif; ?>
         </div>
@@ -410,6 +384,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 <!-- ============================================================ -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
+    <?php if ($canViewUsers): ?>
     <!-- جدول آخرین کاربران -->
     <div class="p-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
@@ -417,10 +392,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
                 <h3 class="text-sm font-bold text-[var(--text-primary)]">آخرین کاربران ثبت‌شده در هسته</h3>
             </div>
-            <?php if (hasAdminPermission('users.view')): ?>
-                <?php if ($canViewUsers): ?>
-                <a href="users.php" class="text-xs font-bold text-[var(--accent-vivid)] hover:underline">مشاهده همه ←</a>
-            <?php endif; ?>
+            <a href="users.php" class="text-xs font-bold text-[var(--accent-vivid)] hover:underline">مشاهده همه ←</a>
         </div>
 
         <div class="overflow-x-auto">
@@ -434,7 +406,9 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--border-subtle)]">
-                    <?php if (empty($recentUsers)): ?>
+                    <?php if ($recentUsers === null): ?>
+                        <tr><td colspan="4" class="py-4 text-xs" role="status"><?= htmlspecialchars(controlDataUnavailable('recent-users')) ?></td></tr>
+                    <?php elseif (!$recentUsers): ?>
                         <tr><td colspan="4" class="py-6 text-center text-[var(--text-muted)]">هیچ کاربری ثبت نشده است.</td></tr>
                     <?php else: ?>
                         <?php foreach ($recentUsers as $user): ?>
@@ -475,6 +449,8 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
         </div>
     </div>
 
+    <?php endif; ?>
+    <?php if ($canViewFinance): ?>
     <!-- جدول آخرین تراکنش‌های مالی لجر -->
     <div class="p-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
@@ -482,10 +458,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
                 <h3 class="text-sm font-bold text-[var(--text-primary)]">آخرین تراکنش‌های دفترکل مالی (Ledger)</h3>
             </div>
-            <?php if (hasAdminPermission('finance.view')): ?>
-                <a href="finance.php" class="text-xs font-bold text-[var(--accent-vivid)] hover:underline">میز مالی ←</a>
-                <?php endif; ?>
-            <?php endif; ?>
+            <a href="finance.php" class="text-xs font-bold text-[var(--accent-vivid)] hover:underline">میز مالی ←</a>
         </div>
 
         <div class="overflow-x-auto">
@@ -499,7 +472,9 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--border-subtle)]">
-                    <?php if (empty($recentTx)): ?>
+                    <?php if ($recentTx === null): ?>
+                        <tr><td colspan="4" class="py-4 text-xs" role="status"><?= htmlspecialchars(controlDataUnavailable('recent-transactions')) ?></td></tr>
+                    <?php elseif (!$recentTx): ?>
                         <tr><td colspan="4" class="py-6 text-center text-[var(--text-muted)]">هیچ تراکنشی ثبت نشده است.</td></tr>
                     <?php else: ?>
                         <?php foreach ($recentTx as $tx): ?>
@@ -509,9 +484,9 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                                     <span class="text-[10px] text-[var(--text-muted)] font-mono">سرویس: <?= htmlspecialchars($tx['service_source'] ?: 'core'); ?></span>
                                 </td>
                                 <td class="py-3 text-center align-middle font-mono font-bold">
-                                    <?php 
+                                    <?php
                                         $txAmountToman = (int)($tx['amount'] / 10);
-                                        if ($tx['amount'] >= 0): 
+                                        if ($tx['amount'] >= 0):
                                     ?>
                                         <span class="text-emerald-600">+<?= number_format($txAmountToman); ?></span>
                                     <?php else: ?>
@@ -534,6 +509,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </table>
         </div>
     </div>
+    <?php endif; ?>
 
 </div>
 
@@ -571,7 +547,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </div>
             <?php if ($canViewFinance): ?>
             <div class="pt-4 border-t border-[var(--border-subtle)] mt-3 flex items-center justify-between text-xs">
-                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= number_format($invPaid); ?> فاکتور موفق</span>
+                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= controlMetric($invPaid, 'paid-invoices', ' فاکتور موفق') ?></span>
                 <a href="invoices.php" class="text-[var(--accent-vivid)] font-bold">فاکتورها ←</a>
             </div>
             <?php endif; ?>
@@ -593,7 +569,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </div>
             <?php if (hasAdminPermission('sms.view')): ?>
             <div class="pt-4 border-t border-[var(--border-subtle)] mt-3 flex items-center justify-between text-xs">
-                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= number_format($smsSent); ?> پیامک ارسال‌شده</span>
+                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= controlMetric($smsSent, 'sent-sms', ' پیامک ارسال‌شده') ?></span>
                 <a href="sms.php" class="text-[var(--accent-vivid)] font-bold">لاگ‌ها ←</a>
             </div>
             <?php endif; ?>
@@ -615,7 +591,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             </div>
             <?php if ($canManageSettings): ?>
             <div class="pt-4 border-t border-[var(--border-subtle)] mt-3 flex items-center justify-between text-xs">
-                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= number_format($pwdResetSuccess); ?> بازنشانی موفق</span>
+                <span class="text-[10px] text-[var(--text-muted)] font-mono"><?= controlMetric($pwdResetSuccess, 'used-password-resets', ' بازنشانی موفق') ?></span>
                 <a href="password_reset_settings.php" class="text-[var(--accent-vivid)] font-bold">تنظیمات ←</a>
             </div>
             <?php endif; ?>

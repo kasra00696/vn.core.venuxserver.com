@@ -515,7 +515,6 @@ td.text-left {
     color: var(--text-primary);
     font-size: 1.15rem;
     padding: 0;
-    user-select: none;
     transition: transform 0.15s ease, background-color 0.2s ease;
 }
 
@@ -651,33 +650,88 @@ span[class*="rounded-xl"] {
 /* ۱۱. مودال‌ها (Modals)                                                      */
 /* ========================================================================= */
 
-.modal-overlay {
-    position: fixed;
-    inset: 0;
-    background-color: rgba(0, 0, 0, 0.6);
+.modal-box::backdrop {
+    background: rgb(0 0 0 / 60%);
     backdrop-filter: blur(4px);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
-    z-index: 60;
 }
 
-.modal-overlay.active {
-    display: flex;
+html:has(dialog[open]) {
+    overflow: hidden;
 }
 
 .modal-box {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    color: var(--text-primary);
     background-color: var(--bg-card);
     border: 1px solid var(--border-subtle);
     border-radius: 1.5rem;
     width: 100%;
-    max-width: 32rem;
-    max-height: 90vh;
+    max-width: min(32rem, calc(100% - 2rem));
+    max-height: 90dvh;
     overflow-y: auto;
     padding: 1.75rem;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
     animation: modalSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.password-toggle {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+
+.responsive-admin-table .row-details-toggle {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    .responsive-admin-table,
+    .responsive-admin-table tbody {
+        display: block;
+    }
+
+    .responsive-admin-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .responsive-admin-table tbody tr {
+        display: grid;
+        padding: .5rem;
+    }
+
+    .responsive-admin-table td {
+        display: block;
+        min-width: 0;
+        max-width: none;
+        text-align: start;
+        overflow-wrap: anywhere;
+    }
+
+    .responsive-admin-table td[data-column]::before {
+        content: attr(data-column);
+        display: block;
+        color: var(--text-secondary);
+        font-weight: 600;
+    }
+
+    .responsive-admin-table tr:not(.show-row-details) td[data-detail] {
+        display: none;
+    }
+
+    .responsive-admin-table .row-details-toggle {
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        text-decoration: underline;
+        color: var(--accent-vivid);
+    }
 }
 
 @keyframes modalSlideIn {

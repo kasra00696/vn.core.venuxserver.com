@@ -9,6 +9,7 @@ if (!defined('VENUX_CORE')) {
 }
 
 require_once dirname(dirname(__DIR__)) . '/config/database.php';
+require_once __DIR__ . '/../../includes/external_transport.php';
 
 /**
  * نرمال‌سازی شماره موبایل به فرمت استاندارد 09xxxxxxxxx
@@ -140,22 +141,12 @@ function sendKavenegarSms(
         $postData['sender'] = $effectiveSender;
     }
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
+    [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => http_build_query($postData),
         CURLOPT_TIMEOUT        => 20,
         CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT      => 'VenuxCore/2.0 (+https://venuxserver.com)'
     ]);
-
-    $response = curl_exec($ch);
-    $err = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     if ($err || !$response) {
         $errorDesc = "خطای اتصال به سرورهای کاوه‌نگار: " . ($err ?: "پاسخی دریافت نشد (HTTP {$httpCode})");
@@ -273,22 +264,12 @@ function sendKavenegarLookup(
         $postData['token3'] = str_replace(' ', '_', trim($token3));
     }
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
+    [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
         CURLOPT_POST           => true,
         CURLOPT_POSTFIELDS     => http_build_query($postData),
         CURLOPT_TIMEOUT        => 20,
         CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT      => 'VenuxCore/2.0 (+https://venuxserver.com)'
     ]);
-
-    $response = curl_exec($ch);
-    $err = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     $logMsg = "الگوی کاوه‌نگار: {$cleanTemplate}";
 
@@ -355,20 +336,10 @@ function getKavenegarAccountInfo(string $apiKey): array
 
     $url = "https://api.kavenegar.com/v1/{$apiKey}/account/info.json";
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
+    [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
         CURLOPT_TIMEOUT        => 12,
         CURLOPT_CONNECTTIMEOUT => 6,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_USERAGENT      => 'VenuxCore/2.0 (+https://venuxserver.com)'
     ]);
-
-    $response = curl_exec($ch);
-    $err = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     if ($err || !$response) {
         return [

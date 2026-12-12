@@ -11,6 +11,7 @@ if (!defined('VENUX_CORE')) {
 require_once dirname(dirname(__DIR__)) . '/config/database.php';
 require_once dirname(dirname(__DIR__)) . '/core/ModuleManager.php';
 require_once dirname(dirname(__DIR__)) . '/includes/client_auth.php';
+require_once __DIR__ . '/../../includes/external_transport.php';
 
 /**
  * محاسبه اثر انگشت کد بازیابی.
@@ -281,7 +282,7 @@ function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $min
     $htmlBody = str_replace(array_keys($vars), array_values($vars), $template);
     $textBody = "کد بازیابی رمز عبور شما در {$companyName}: {$otpCode}\nاین کد به مدت {$minutes} دقیقه معتبر است.";
 
-    return sendSmtpMail(
+    return CoreExternalTransport::mail($user['email'], $subject, $textBody, static fn() => sendSmtpMail(
         $smtpHost,
         $smtpPort,
         $smtpCrypto,
@@ -294,7 +295,7 @@ function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $min
         $subject,
         $htmlBody,
         $textBody
-    );
+    ));
 }
 
 /**

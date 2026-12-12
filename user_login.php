@@ -26,6 +26,8 @@ $isJson = $redirectUri === '' && (
 
 $errorMessage = '';
 $resultData = null;
+$continueToWallet = false;
+$accountQuery = $ssoQuery;
 $method = $_SERVER['REQUEST_METHOD'];
 $authUiEnabled = VenuxModuleManager::isModuleEnabled('auth_ui');
 
@@ -43,14 +45,10 @@ if ($method === 'POST' && $isJson) {
 }
 
 if (!$isJson && $authUiEnabled) {
-    require_once __DIR__ . '/includes/auth.php';
-    $continueToWallet = $redirectUri === '' && ($_GET['continue'] ?? '') === 'wallet';
+    require_once __DIR__ . '/includes/wallet_continuation.php';
+    $continueToWallet = walletContinuationRequested($redirectUri);
     $loginAction = 'user_login.php' . ($continueToWallet ? '?continue=wallet' : '');
-    $walletNext = '/user_wallet.php';
-    if ($continueToWallet) {
-        startSecureSession();
-        $walletNext = $_SESSION['wallet_next'] ?? $walletNext;
-    }
+    $accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
     try {
         if ($method === 'GET') {
             $resultData = resumeCoreBrowserSession($pdo, $redirectUri, $ssoClient, $ssoChallenge);
@@ -58,8 +56,7 @@ if (!$isJson && $authUiEnabled) {
                 integrationRedirect($redirectUri, ['code' => $resultData['code'], 'state' => $ssoState]);
             }
             if ($continueToWallet && $resultData !== null) {
-                unset($_SESSION['wallet_next']);
-                header('Location: ' . $walletNext, true, 303);
+                header('Location: ' . walletDestination(), true, 303);
                 exit;
             }
         } elseif ($method === 'POST') {
@@ -89,10 +86,7 @@ if (!$isJson && $authUiEnabled) {
                     if ($code !== null) {
                         integrationRedirect($redirectUri, ['code' => $code, 'state' => $ssoState]);
                     }
-                    if ($continueToWallet) {
-                        unset($_SESSION['wallet_next']);
-                    }
-                    header('Location: ' . ($continueToWallet ? $walletNext : 'user_login.php'), true, 303);
+                    header('Location: ' . ($continueToWallet ? walletDestination() : 'user_login.php'), true, 303);
                     exit;
                 }
             }
@@ -118,7 +112,7 @@ if (!$authUiEnabled) {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>رابط کاربری ورود غیرفعال است | Venux Core</title>
-        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="/assets/css/tailwind.css">
         <link rel="stylesheet" href="assets/css/style.css">
     </head>
     <body class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex items-center justify-center p-4">

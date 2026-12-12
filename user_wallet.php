@@ -1,7 +1,7 @@
 <?php
 
 define('VENUX_CORE', true);
-require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/wallet_continuation.php';
 require_once __DIR__ . '/core/ModuleManager.php';
 require_once __DIR__ . '/includes/invoice_creation.php';
 
@@ -19,7 +19,6 @@ $number = $_GET['invoice'] ?? '';
 $number = is_string($number) && preg_match('/^INV-[a-f0-9]{32}$/D', $number) ? $number : '';
 $result = $_GET['result'] ?? '';
 $result = in_array($result, ['pending', 'failed'], true) ? $result : '';
-$route = '/user_wallet.php';
 $user = $invoice = null;
 $balance = 0;
 $error = '';
@@ -34,12 +33,7 @@ try {
     }
 
     if (!$user) {
-        startSecureSession();
-        $query = http_build_query(array_filter([
-            'invoice' => $number,
-            'result' => $result,
-        ]));
-        $_SESSION['wallet_next'] = $route . ($query === '' ? '' : '?' . $query);
+        rememberWalletDestination($number, $result);
         if ($method === 'POST') {
             header('Location: /user_login.php?continue=wallet', true, 303);
             exit;

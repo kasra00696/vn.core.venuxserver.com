@@ -15,7 +15,11 @@ if (!isAdminLoggedIn()) {
     exit;
 }
 
-if (!hasAdminPermission('users.view') && !hasAdminPermission('finance.view')) {
+$smsSearch = ($_GET['scope'] ?? '') === 'sms';
+$allowed = $smsSearch
+    ? hasAdminPermission('sms.view') && hasAdminPermission('sms.send')
+    : hasAdminPermission('users.view') || hasAdminPermission('finance.view');
+if (!$allowed) {
     http_response_code(403);
     echo json_encode(['error' => 'Forbidden']);
     exit;
@@ -30,15 +34,24 @@ if ($query === '' || mb_strlen($query) > 191) {
 $pdo = getDBConnection();
 $like = "%{$query}%";
 
-$stmt = $pdo->prepare("
-    SELECT u.id, u.username, u.display_name, u.phone, COALESCE(w.balance_irr, 0) as balance_irr
+$sql = $smsSearch ? "
+    SELECT u.id, u.username, u.display_name, u.phone
+    FROM users u
+    WHERE u.phone IS NOT NULL AND u.phone <> ''
+      AND (u.username LIKE ? OR u.phone LIKE ? OR u.display_name LIKE ?)
+    ORDER BY u.id DESC
+    LIMIT 12
+" : "
+    SELECT u.id, u.username, u.display_name, u.phone, COALESCE(w.balance_irr, 0) AS balance_irr,
+           CAST(COALESCE(w.balance_irr, 0) AS CHAR) AS exact_balance_irr
     FROM users u
     LEFT JOIN wallets w ON u.id = w.user_id
     WHERE u.username LIKE ? OR u.phone LIKE ? OR u.email LIKE ? OR u.display_name LIKE ?
     ORDER BY u.id DESC
     LIMIT 12
-");
-$stmt->execute([$like, $like, $like, $like]);
+";
+$stmt = $pdo->prepare($sql);
+$stmt->execute($smsSearch ? [$like, $like, $like] : [$like, $like, $like, $like]);
 $users = $stmt->fetchAll();
 
 echo json_encode($users, JSON_UNESCAPED_UNICODE);

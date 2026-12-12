@@ -191,7 +191,7 @@ require_once __DIR__ . '/layout_header.php';
 <!-- هدر و دکمه افزودن مدیر -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت مدیران و سطوح دسترسی (RBAC)</h1>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت مدیران و سطوح دسترسی (RBAC)</h2>
         <p class="text-xs text-[var(--text-secondary)]">تخصیص نقش‌ها، پرمیشن‌های اتمیک و مدیریت اعضای تیم فنی اکوسیستم ونوکس</p>
     </div>
 
@@ -330,14 +330,13 @@ require_once __DIR__ . '/layout_header.php';
 <!-- ============================================================= -->
 <!-- مودال افزودن مدیر جدید                                          -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="createAdminModal">
-    <div class="modal-box">
+<dialog class="modal-box" id="createAdminModal" aria-labelledby="createAdminModalTitle">
         <form method="POST" action="admins.php" autocomplete="off" class="space-y-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="create_admin">
 
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-                <h3 class="text-sm font-bold text-[var(--text-primary)]">افزودن مدیر جدید به هسته ونوکس</h3>
+                <h3 id="createAdminModalTitle" class="text-sm font-bold text-[var(--text-primary)]">افزودن مدیر جدید به هسته ونوکس</h3>
                 <button type="button" onclick="closeModal('createAdminModal')" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
@@ -396,21 +395,19 @@ require_once __DIR__ . '/layout_header.php';
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">ایجاد مدیر ←</button>
             </div>
         </form>
-    </div>
-</div>
+</dialog>
 
 <!-- ============================================================= -->
 <!-- مودال ویرایش مدیر                                              -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="editAdminModal">
-    <div class="modal-box">
+<dialog class="modal-box" id="editAdminModal" aria-labelledby="editAdminModalTitle">
         <form method="POST" action="admins.php" autocomplete="off" class="space-y-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="edit_admin">
             <input type="hidden" name="admin_id" id="editAdminId">
 
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-                <h3 class="text-sm font-bold text-[var(--text-primary)]">ویرایش مشخصات و پرمیشن‌های مدیر</h3>
+                <h3 id="editAdminModalTitle" class="text-sm font-bold text-[var(--text-primary)]">ویرایش مشخصات و پرمیشن‌های مدیر</h3>
                 <button type="button" onclick="closeModal('editAdminModal')" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
@@ -469,8 +466,7 @@ require_once __DIR__ . '/layout_header.php';
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">ذخیره تغییرات ←</button>
             </div>
         </form>
-    </div>
-</div>
+</dialog>
 
 <script>
     function syncRolePermissions(prefix) {

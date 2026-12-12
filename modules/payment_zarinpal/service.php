@@ -9,6 +9,7 @@ if (!defined('VENUX_CORE')) {
 }
 
 require_once dirname(dirname(__DIR__)) . '/config/database.php';
+require_once __DIR__ . '/../../includes/external_transport.php';
 
 /**
  * ترجمه رسمی تمامی کدهای خطای وب‌سرویس زرین‌پال به فارسی
@@ -94,26 +95,16 @@ function requestZarinPalPayment(
         ])
     ];
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_USERAGENT      => 'VenuxCore/2.0 (+https://venuxserver.com)',
+    [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
         CURLOPT_CUSTOMREQUEST  => 'POST',
         CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
-        CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER     => [
             'Content-Type: application/json',
             'Accept: application/json'
         ],
         CURLOPT_TIMEOUT        => 20,
         CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2
     ]);
-
-    $response = curl_exec($ch);
-    $err = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     if ($err || !$response) {
         return [
@@ -191,26 +182,16 @@ function verifyZarinPalPayment(
         'authority'   => $authority
     ];
 
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_USERAGENT      => 'VenuxCore/2.0 (+https://venuxserver.com)',
+    [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
         CURLOPT_CUSTOMREQUEST  => 'POST',
         CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
-        CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER     => [
             'Content-Type: application/json',
             'Accept: application/json'
         ],
         CURLOPT_TIMEOUT        => 25,
         CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2
     ]);
-
-    $response = curl_exec($ch);
-    $err = curl_error($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     if ($err || !$response) {
         return [

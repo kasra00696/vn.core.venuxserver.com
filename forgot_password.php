@@ -14,6 +14,9 @@ $pdo = getDBConnection();
 require_once __DIR__ . '/includes/sso.php';
 [$redirectUri, $ssoState, , $ssoChallenge] = ssoBrowserRequest();
 $ssoQuery = ssoBrowserQuery($redirectUri, $ssoState, $ssoChallenge);
+require_once __DIR__ . '/includes/wallet_continuation.php';
+$continueToWallet = walletContinuationRequested($redirectUri);
+$accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
@@ -44,7 +47,7 @@ if (!VenuxModuleManager::isModuleEnabled('password_reset')) {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>سرویس بازیابی رمز غیرفعال است | Venux Core</title>
-        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="stylesheet" href="/assets/css/tailwind.css">
         <link rel="stylesheet" href="assets/css/style.css">
     </head>
     <body class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex items-center justify-center p-4">
@@ -57,7 +60,7 @@ if (!VenuxModuleManager::isModuleEnabled('password_reset')) {
             <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-6">
                 سرویس کدهای یک‌بارمصرف OTP موقتاً متوقف است. لطفاً جهت بازنشانی با پشتیبانی تماس بگیرید.
             </p>
-            <a href="user_login.php<?= htmlspecialchars($ssoQuery, ENT_QUOTES, 'UTF-8'); ?>" class="inline-flex items-center justify-center px-6 py-2.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition">
+            <a href="user_login.php<?= htmlspecialchars($accountQuery, ENT_QUOTES, 'UTF-8'); ?>" class="inline-flex items-center justify-center px-6 py-2.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition">
                 بازگشت به صفحه ورود
             </a>
         </div>
@@ -98,4 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // نمایش پوسته کاربری ماژول
+$companyName = getSystemSetting($pdo, 'company_name', 'اکوسیستم یکپارچه ونوکس');
+$configChannel = getSystemSetting($pdo, 'password_reset_default_channel', 'user_choice');
+$isSmsEnabled = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
 require_once __DIR__ . '/modules/password_reset/views/forgot_view.php';

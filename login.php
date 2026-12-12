@@ -109,20 +109,7 @@ if (!function_exists('getVenuxThemeToggleSvg')) {
         body[data-theme="cream"], body.cream { background-color: #EFE7DB !important; color: #0F172A !important; }
     </style>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        cream: { bg: '#EFE7DB', surface: '#F8F3EA', card: '#FAF6EF' },
-                        navy: { bg: '#070B16', surface: '#0E1726', card: '#0F1B2E' }
-                    }
-                }
-            }
-        }
-    </script>
+    <link rel="stylesheet" href="/assets/css/tailwind.css">
     <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="bg-[#EFE7DB] dark:bg-[#070B16] text-[#0F172A] dark:text-[#F8FAFC] min-h-screen flex flex-col justify-between font-sans selection:bg-blue-500/20 transition-colors duration-300 p-4 sm:p-6">

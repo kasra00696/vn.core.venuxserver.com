@@ -223,7 +223,7 @@ require_once __DIR__ . '/layout_header.php';
 <!-- هدر و کنترل‌های هاب کاربران -->
 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
     <div>
-        <h1 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">User Hub</h1>
+        <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">مدیریت کاربران</h2>
         <p class="text-xs text-[var(--text-secondary)]">پایگاه جامع هویت کاربران، استعلام اطلاعات، وضعیت وریفای و تراز کیف پول</p>
     </div>
 
@@ -287,7 +287,7 @@ require_once __DIR__ . '/layout_header.php';
     </div>
 
     <div class="overflow-x-auto">
-        <table class="w-full text-xs">
+        <table class="responsive-admin-table w-full text-xs">
             <thead>
                 <tr class="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                     <th class="pb-3 font-semibold text-right">کاربر</th>
@@ -311,7 +311,7 @@ require_once __DIR__ . '/layout_header.php';
                 <?php else: ?>
                     <?php foreach ($usersList as $u): ?>
                         <tr>
-                            <td class="py-3 text-right align-middle">
+                            <td data-column="کاربر" class="py-3 text-right align-middle">
                                 <div class="flex items-center gap-2.5">
                                     <div class="w-8 h-8 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold text-xs flex items-center justify-center text-[var(--text-primary)] shrink-0">
                                         <?= htmlspecialchars(mb_substr($u['display_name'] ?: $u['username'], 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
@@ -323,7 +323,7 @@ require_once __DIR__ . '/layout_header.php';
                                 </div>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="احراز هویت" data-detail class="py-3 text-center align-middle">
                                 <?php if (!empty($u['is_verified'])): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">وریفای‌شده</span>
                                 <?php else: ?>
@@ -331,23 +331,23 @@ require_once __DIR__ . '/layout_header.php';
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
+                            <td data-column="شماره تماس" data-detail class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
                                 <?= htmlspecialchars($u['phone'] ?: '—', ENT_QUOTES, 'UTF-8'); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
+                            <td data-column="ایمیل" data-detail class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
                                 <?= htmlspecialchars($u['email'] ?: '—', ENT_QUOTES, 'UTF-8'); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
+                            <td data-column="کد ملی" data-detail class="py-3 text-center align-middle font-mono text-[var(--text-secondary)]">
                                 <?= htmlspecialchars($u['national_id'] ?: '—', ENT_QUOTES, 'UTF-8'); ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono font-bold text-[var(--text-primary)]">
+                            <td data-column="کیف پول (تومان)" data-detail class="py-3 text-center align-middle font-mono font-bold text-[var(--text-primary)]">
                                 <?= $canViewFinance ? number_format(intdiv((int)($u['balance_irr'] ?? 0), 10)) : '—'; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle">
+                            <td data-column="وضعیت" class="py-3 text-center align-middle">
                                 <?php if ($u['status'] === 'active'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">فعال</span>
                                 <?php elseif ($u['status'] === 'suspended'): ?>
@@ -357,13 +357,13 @@ require_once __DIR__ . '/layout_header.php';
                                 <?php endif; ?>
                             </td>
 
-                            <td class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
+                            <td data-column="تاریخ عضویت" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
                                 <?= date('Y/m/d', strtotime($u['created_at'])); ?>
                             </td>
 
-                            <td class="py-3 text-left align-middle">
-                                <div class="flex items-center justify-end gap-1.5">
-                                    <a href="user_detail.php?id=<?= $u['id']; ?>" class="px-2.5 py-1.5 rounded-xl bg-[var(--accent-vivid-soft)] text-[var(--accent-vivid)] hover:bg-[var(--accent-vivid)] hover:text-white font-bold text-xs transition-colors" title="پرونده و تاریخچه">
+                            <td data-column="عملیات" class="py-3 text-left align-middle">
+                                <div class="flex flex-wrap items-center justify-end gap-1.5">
+                                    <a href="user_detail.php?id=<?= $u['id']; ?>" class="inline-flex items-center min-h-11 px-2.5 py-1.5 rounded-xl bg-[var(--accent-vivid-soft)] text-[var(--accent-vivid)] hover:bg-[var(--accent-vivid)] hover:text-white font-bold text-xs transition-colors" title="پرونده و تاریخچه">
                                         پرونده
                                     </a>
                                     
@@ -388,6 +388,8 @@ require_once __DIR__ . '/layout_header.php';
                                         </form>
                                     <?php endif; ?>
                                 </div>
+
+                                <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -426,10 +428,9 @@ require_once __DIR__ . '/layout_header.php';
 <!-- ============================================================= -->
 <!-- مودال نمایش سریع جزئیات کاربر                                    -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="userDetailsModal">
-    <div class="modal-box">
+<dialog class="modal-box" id="userDetailsModal" aria-labelledby="userDetailsModalTitle">
         <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-4">
-            <h3 class="text-sm font-bold text-[var(--text-primary)]">پرونده و مشخصات کامل کاربر</h3>
+            <h3 id="userDetailsModalTitle" class="text-sm font-bold text-[var(--text-primary)]">پرونده و مشخصات کامل کاربر</h3>
             <button type="button" onclick="closeModal('userDetailsModal')" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
@@ -442,20 +443,18 @@ require_once __DIR__ . '/layout_header.php';
         <div class="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)] mt-5" id="userDetailsFooter">
             <button type="button" class="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)]" onclick="closeModal('userDetailsModal')">بستن</button>
         </div>
-    </div>
-</div>
+</dialog>
 
 <!-- ============================================================= -->
 <!-- مودال افزودن کاربر جدید                                         -->
 <!-- ============================================================= -->
-<div class="modal-overlay" id="createUserModal">
-    <div class="modal-box">
+<dialog class="modal-box" id="createUserModal" aria-labelledby="createUserModalTitle">
         <form method="POST" action="users.php" autocomplete="off" class="space-y-4">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="create_user">
 
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-                <h3 class="text-sm font-bold text-[var(--text-primary)]">ثبت کاربر جدید در هسته مرکزی</h3>
+                <h3 id="createUserModalTitle" class="text-sm font-bold text-[var(--text-primary)]">ثبت کاربر جدید در هسته مرکزی</h3>
                 <button type="button" onclick="closeModal('createUserModal')" class="w-7 h-7 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="بستن">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
@@ -463,8 +462,8 @@ require_once __DIR__ . '/layout_header.php';
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">نام کاربری یکتا (Username) *</label>
-                    <input type="text" name="username" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="مثال: kasra_client" required>
+                    <label for="createUsername" class="block font-bold text-[var(--text-secondary)] mb-1">نام کاربری یکتا *</label>
+                    <input type="text" id="createUsername" name="username" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="مثال: kasra_client" required autofocus>
                 </div>
 
                 <div>
@@ -512,8 +511,7 @@ require_once __DIR__ . '/layout_header.php';
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">ایجاد کاربر ←</button>
             </div>
         </form>
-    </div>
-</div>
+</dialog>
 
 <script>
     function toggleVerifiedFields(isChecked) {
