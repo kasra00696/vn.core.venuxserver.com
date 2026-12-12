@@ -29,7 +29,7 @@ function issueInvoice(
     }
 
     try {
-        $stmt = $pdo->prepare('SELECT i.*, m.request_hash
+        $stmt = $pdo->prepare('SELECT i.*, m.request_hash, m.merchant_id, m.sandbox
             FROM invoice_integrations m JOIN invoices i ON i.id = m.invoice_id WHERE m.request_key = ?');
         $stmt->execute([$requestKey]);
         $invoice = $stmt->fetch();
@@ -49,19 +49,33 @@ function issueInvoice(
             }
 
             $number = 'INV-' . bin2hex(random_bytes(16));
-            $result = requestZarinPalPayment($merchant, $amount, $description, $base . '/callback_zarinpal.php?invoice=' . $number, $sandbox);
+            $pdo->beginTransaction();
+            $pdo->prepare("INSERT INTO invoices
+                (invoice_num, user_id, client_id, client_order_id, amount_irr, description, callback_url, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, NOW())")
+                ->execute([$number, $userId, $clientId, $orderId === '' ? null : $orderId, $amount, $description, $callback]);
+            $invoiceId = (int)$pdo->lastInsertId();
+            $pdo->prepare('INSERT INTO invoice_integrations (invoice_id, payment_kind, merchant_id, sandbox, request_key, request_hash)
+                VALUES (?, ?, ?, ?, ?, ?)')->execute([$invoiceId, $kind, $merchant, (int)$sandbox, $requestKey, $requestHash]);
+            recordInvoiceEvent($pdo, $invoiceId, 'issuance_started');
+            $pdo->commit();
+            $invoice = findInvoice($pdo, $number);
+        }
+
+        if (empty($invoice['authority'])) {
+            $number = $invoice['invoice_num'];
+            $invoiceId = (int)$invoice['id'];
+            $result = requestZarinPalPayment($invoice['merchant_id'], $amount, $description,
+                $base . '/callback_zarinpal.php?invoice=' . $number, (bool)$invoice['sandbox']);
             if (!$result['success']) {
-                return [502, ['success' => false, 'message' => 'درگاه نتوانست فاکتور را صادر کند.']];
+                recordInvoiceEvent($pdo, $invoiceId, 'issuance_failed', isset($result['error_code']) ? (string)(int)$result['error_code'] : null);
+                return [502, ['success' => false, 'message' => 'درگاه نتوانست فاکتور را صادر کند. همین درخواست را دوباره بررسی کنید.']];
             }
 
             $pdo->beginTransaction();
-            $pdo->prepare("INSERT INTO invoices
-                (invoice_num, user_id, client_id, client_order_id, amount_irr, description, callback_url, authority, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))")
-                ->execute([$number, $userId, $clientId, $orderId === '' ? null : $orderId, $amount, $description, $callback, $result['authority']]);
-            $invoiceId = $pdo->lastInsertId();
-            $pdo->prepare('INSERT INTO invoice_integrations (invoice_id, payment_kind, merchant_id, sandbox, request_key, request_hash)
-                VALUES (?, ?, ?, ?, ?, ?)')->execute([$invoiceId, $kind, $merchant, (int)$sandbox, $requestKey, $requestHash]);
+            $pdo->prepare("UPDATE invoices SET authority = ?, expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE)
+                WHERE id = ? AND authority IS NULL")->execute([$result['authority'], $invoiceId]);
+            recordInvoiceEvent($pdo, $invoiceId, 'issued');
             $pdo->commit();
             $invoice = findInvoice($pdo, $number);
         }

@@ -14,6 +14,13 @@ require_once __DIR__ . '/data_status.php';
 $pdo = getDBConnection();
 $canViewUsers = hasAdminPermission('users.view');
 $canViewFinance = hasAdminPermission('finance.view');
+$invoiceReviewCount = $canViewFinance ? readControlData('invoice-review', static fn() => (int)$pdo->query("
+    SELECT COUNT(*) FROM invoices i WHERE i.status = 'pending' AND i.authority IS NOT NULL AND (
+        i.expires_at <= NOW() OR EXISTS (SELECT 1 FROM invoice_events e
+            WHERE e.invoice_id = i.id AND e.event IN ('gateway_unavailable','gateway_review','not_confirmed')))")->fetchColumn()) : null;
+$smsAttentionCount = hasAdminPermission('sms.view') ? readControlData('sms-review', static fn() => (int)$pdo->query("
+    SELECT COUNT(*) FROM sms_logs WHERE status IN ('failed','undelivered')
+    AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)")->fetchColumn()) : null;
 
 // سنجش بلادرنگ سرعت پاسخ‌دهی دیتابیس
 $dbLatencyMs = readControlData('database', static function () use ($pdo) {
@@ -170,6 +177,18 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
         <?php endif; ?>
     </div>
 </div>
+
+<?php if ($canViewFinance || hasAdminPermission('sms.view')): ?>
+<section class="rounded-2xl border border-[var(--border-subtle)] p-4 space-y-3">
+    <h2 class="font-bold">نیازمند رسیدگی</h2>
+    <div class="flex flex-wrap gap-3">
+        <?php if ($canViewFinance): ?><a href="invoices.php?status=review" class="rounded-xl border px-3 py-2">
+            فاکتورهای نیازمند بررسی: <?= controlMetric($invoiceReviewCount, 'invoice-review') ?></a><?php endif; ?>
+        <?php if (hasAdminPermission('sms.view') && VenuxModuleManager::isModuleEnabled('sms_kavenegar')): ?><a href="sms.php?status=failed" class="rounded-xl border px-3 py-2">
+            خطای ارسال یا تحویل پیامک در ۲۴ ساعت: <?= controlMetric($smsAttentionCount, 'sms-review') ?></a><?php endif; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <!-- ردیف بالا: وضعیت زیرساخت + ترند درآمدی واقعی و نمودار وکتور خطی SVG -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">

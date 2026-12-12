@@ -5,7 +5,7 @@
  * Strict Zero-Emoji Rule & Titanium Obsidian Rule (#0C1527)
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap');
+@import url('../fonts/vazirmatn.css');
 
 /* ========================================================================= */
 /* ۱. توکن‌های رنگی دوگانه (Dual-Theme Tokens)                                */
@@ -243,7 +243,7 @@ a:hover {
     color: var(--text-secondary);
     font-size: 0.82rem;
     font-weight: 600;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .nav-link:hover {
@@ -440,7 +440,7 @@ td.text-left {
     color: var(--text-primary);
     font-size: 0.82rem;
     outline: none;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .form-input:focus,
@@ -465,7 +465,7 @@ td.text-left {
     font-weight: 700;
     cursor: pointer;
     border: none;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .btn-primary {

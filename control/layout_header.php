@@ -29,6 +29,8 @@ $isDarkTheme = ($savedThemeCookie === 'navy');
 $themeClass = $isDarkTheme ? 'dark' : 'cream';
 $savedThemeCookie = $isDarkTheme ? 'navy' : 'cream';
 $canManageSettings = hasAdminPermission('settings.manage');
+$showGatewaySettings = hasAdminPermission('finance.manage') && VenuxModuleManager::isModuleEnabled('payment_zarinpal');
+$showSms = hasAdminPermission('sms.view') && VenuxModuleManager::isModuleEnabled('sms_kavenegar');
 
 function getVenuxThemeToggleSvg($isDark) {
     if ($isDark) {
@@ -237,7 +239,7 @@ function getVenuxNavSvg($key) {
                 <?php if (hasAdminPermission('users.view')): ?>
                 <a href="users.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'users.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                     <?= getVenuxNavSvg('users'); ?>
-                    <span>مدیریت کاربران (User Hub)</span>
+                    <span>مدیریت کاربران</span>
                 </a>
                 <?php endif; ?>
 
@@ -265,18 +267,20 @@ function getVenuxNavSvg($key) {
                 </a>
                 <?php endif; ?>
 
-                <?php if (class_exists('VenuxModuleManager') && VenuxModuleManager::isModuleEnabled('payment_zarinpal')): ?>
+                <?php if (hasAdminPermission('finance.view')): ?>
                 <a href="invoices.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'invoices.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                     <?= getVenuxNavSvg('invoices'); ?>
                     <span>فاکتورها و پرداخت‌ها</span>
                 </a>
+                <?php endif; ?>
+                <?php if ($showGatewaySettings): ?>
                 <a href="settings.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                     <?= getVenuxNavSvg('settings'); ?>
                     <span>تنظیمات درگاه زرین‌پال</span>
                 </a>
                 <?php endif; ?>
 
-                <?php if (class_exists('VenuxModuleManager') && VenuxModuleManager::isModuleEnabled('sms_kavenegar')): ?>
+                <?php if ($showSms): ?>
                 <a href="sms.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'sms.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                     <?= getVenuxNavSvg('sms'); ?>
                     <span>پیامک و لاگ‌ها (کاوه‌نگار)</span>
@@ -300,6 +304,8 @@ function getVenuxNavSvg($key) {
                 </a>
                 <?php endif; ?>
 
+                <a href="account_security.php" class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)] text-sm">امنیت حساب مدیر</a>
+
                 <a href="api_docs.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                     <?= getVenuxNavSvg('docs'); ?>
                     <span>مستندات و کتابچه API</span>
@@ -319,7 +325,7 @@ function getVenuxNavSvg($key) {
                         <span class="text-[9px] text-[var(--text-muted)]"><?= htmlspecialchars(strtoupper($currentAdmin['role']), ENT_QUOTES, 'UTF-8'); ?></span>
                     </div>
                 </div>
-                <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs" title="تغییر تم" aria-label="Toggle Theme">
+                <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs" title="تغییر تم" aria-label="تغییر تم">
                     <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
                 </button>
             </div>
@@ -366,7 +372,7 @@ function getVenuxNavSvg($key) {
                     <?php if (hasAdminPermission('users.view')): ?>
                     <a href="users.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'users.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
                         <?= getVenuxNavSvg('users'); ?>
-                        <span>مدیریت کاربران (User Hub)</span>
+                        <span>مدیریت کاربران</span>
                     </a>
                     <?php endif; ?>
 
@@ -397,18 +403,20 @@ function getVenuxNavSvg($key) {
                     </a>
                     <?php endif; ?>
 
-                    <?php if (class_exists('VenuxModuleManager') && VenuxModuleManager::isModuleEnabled('payment_zarinpal')): ?>
+                    <?php if (hasAdminPermission('finance.view')): ?>
                     <a href="invoices.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'invoices.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
                         <?= getVenuxNavSvg('invoices'); ?>
                         <span>فاکتورها و پرداخت‌ها</span>
                     </a>
+                    <?php endif; ?>
+                    <?php if ($showGatewaySettings): ?>
                     <a href="settings.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
                         <?= getVenuxNavSvg('settings'); ?>
                         <span>تنظیمات درگاه زرین‌پال</span>
                     </a>
                     <?php endif; ?>
 
-                    <?php if (class_exists('VenuxModuleManager') && VenuxModuleManager::isModuleEnabled('sms_kavenegar')): ?>
+                    <?php if ($showSms): ?>
                     <a href="sms.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'sms.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
                         <?= getVenuxNavSvg('sms'); ?>
                         <span>پیامک و اطلاع‌رسانی</span>
@@ -434,6 +442,7 @@ function getVenuxNavSvg($key) {
                         <span>وضعیت سلامت سرور</span>
                     </a>
                     <?php endif; ?>
+                    <a href="account_security.php" class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)] text-sm">امنیت حساب مدیر</a>
                     <a href="api_docs.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
                         <?= getVenuxNavSvg('docs'); ?>
                         <span>مستندات و کتابچه API</span>
@@ -456,7 +465,7 @@ function getVenuxNavSvg($key) {
             </div>
             
             <!-- دکمه تک‌آیکونی تغییر تم بدون متن -->
-            <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="Toggle Theme">
+            <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="تغییر تم">
                 <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
             </button>
         </div>
@@ -493,7 +502,7 @@ function getVenuxNavSvg($key) {
                 <?php endif; ?>
 
                 <!-- دکمه تک‌آیکونی تغییر تم -->
-                <button type="button" class="btn-theme-toggle w-10 h-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shadow-sm hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="Toggle Theme">
+                <button type="button" class="btn-theme-toggle w-10 h-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shadow-sm hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="تغییر تم">
                     <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
                 </button>
 

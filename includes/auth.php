@@ -9,6 +9,8 @@ if (!defined('VENUX_CORE')) {
 }
 
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/auth_limits.php';
+require_once __DIR__ . '/admin_totp.php';
 
 /**
  * راه‌اندازی نشست امن با فلگ‌های حفاظتی
@@ -114,78 +116,47 @@ function getCurrentAdmin(): ?array
  * @param string $password رمز عبور
  * @return array ['success' => bool, 'message' => string]
  */
-function attemptAdminLogin(string $usernameOrEmail, string $password): array
+function attemptAdminLogin(string $usernameOrEmail, string $password, string $otp = ''): array
 {
     startSecureSession();
     $usernameOrEmail = trim($usernameOrEmail);
-
-    if (empty($usernameOrEmail) || empty($password)) {
-        return ['success' => false, 'message' => 'لطفاً نام کاربری و رمز عبور را وارد کنید.'];
-    }
-
-    // کنترل تلاش‌های ناموفق لاگین ادمین (Brute Force Protection: حداکثر ۵ تلاش در ۵ دقیقه)
-    $now = time();
-    $lockoutTime = $_SESSION['admin_login_lockout'] ?? 0;
-    if ($now < $lockoutTime) {
-        $remainingSec = $lockoutTime - $now;
-        $remMinutes = ceil($remainingSec / 60);
-        return [
-            'success' => false,
-            'message' => "تعداد تلاش‌های ناموفق بیش از حد مجاز بوده است. لطفاً {$remMinutes} دقیقه دیگر مجدداً تلاش فرمایید."
-        ];
-    }
-    if ($lockoutTime > 0) {
-        unset($_SESSION['admin_login_attempts'], $_SESSION['admin_login_lockout']);
+    $failure = ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است یا ورود موقتاً محدود شده است.'];
+    if ($usernameOrEmail === '' || $password === '') {
+        return $failure;
     }
 
     try {
         $pdo = getDBConnection();
-        $stmt = $pdo->prepare("SELECT * FROM admins WHERE username = :u1 OR email = :u2 LIMIT 1");
-        $stmt->execute([
-            ':u1' => $usernameOrEmail,
-            ':u2' => $usernameOrEmail
-        ]);
-        $admin = $stmt->fetch();
-
-        if (!$admin) {
-            $_SESSION['admin_login_attempts'] = ($_SESSION['admin_login_attempts'] ?? 0) + 1;
-            if ($_SESSION['admin_login_attempts'] >= 5) {
-                $_SESSION['admin_login_lockout'] = $now + 300;
-            }
-            return ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است.'];
+        $ip = getClientIp();
+        $stmt = $pdo->prepare('SELECT * FROM admins WHERE username = ? OR email = ? LIMIT 2');
+        $stmt->execute([$usernameOrEmail, $usernameOrEmail]);
+        $matches = $stmt->fetchAll();
+        $admin = count($matches) === 1 ? $matches[0] : null;
+        $identity = $admin ? (string)$admin['id'] : mb_strtolower($usernameOrEmail);
+        if (!reserveCoreAttempt($pdo, 'admin-ip', $ip, 30, 600)
+            || !reserveCoreAttempt($pdo, 'admin-login', $identity, 8, 600)) {
+            return $failure;
         }
 
-        if ($admin['status'] !== 'active') {
-            return ['success' => false, 'message' => 'حساب کاربری شما معلق یا غیرفعال است. با مدیر ارشد تماس بگیرید.'];
+        $hash = $admin['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
+        $valid = password_verify($password, $hash);
+        if (!$admin || $admin['status'] !== 'active' || !$valid || $password === 'admin123') {
+            return $failure;
         }
 
-        $isPasswordCorrect = $password !== 'admin123' && password_verify($password, $admin['password_hash']);
-
-        if (!$isPasswordCorrect) {
-            $_SESSION['admin_login_attempts'] = ($_SESSION['admin_login_attempts'] ?? 0) + 1;
-            if ($_SESSION['admin_login_attempts'] >= 5) {
-                $_SESSION['admin_login_lockout'] = $now + 300;
-            }
-            return ['success' => false, 'message' => 'رمز عبور وارد شده نادرست است.'];
+        $factor = coreAdminFactor($pdo, (int)$admin['id']);
+        if ($factor && !consumeCoreAdminOtp($pdo, (int)$admin['id'], $factor, $otp)) {
+            return ['success' => false, 'message' => 'کد یک‌بارمصرف برنامهٔ احراز هویت را وارد کنید.'];
         }
-
-        // ورود موفق: ریست کردن شمارنده تلاش‌های ناموفق
-        unset($_SESSION['admin_login_attempts'], $_SESSION['admin_login_lockout']);
-
-        // لاگین موفق: نوسازی شناسه نشست جهت جلوگیری از Session Fixation
+        clearCoreAttempts($pdo, 'admin-login', $identity);
+        $pdo->prepare('UPDATE admins SET last_login_at = NOW(), last_login_ip = ? WHERE id = ?')
+            ->execute([$ip, $admin['id']]);
         session_regenerate_id(true);
-
-        $_SESSION['admin_id']          = (int)$admin['id'];
-        $_SESSION['admin_password_proof'] = hash('sha256', $admin['password_hash']);
-
-        // ثبت آخرین آی‌پی و زمان ورود
-        $clientIp = getClientIp();
-        $updateStmt = $pdo->prepare("UPDATE admins SET last_login_at = NOW(), last_login_ip = :ip WHERE id = :id");
-        $updateStmt->execute([':ip' => $clientIp, ':id' => $admin['id']]);
+        $_SESSION['admin_id'] = (int)$admin['id'];
+        $_SESSION['admin_password_proof'] = hash('sha256', $hash);
 
         return ['success' => true, 'message' => 'ورود موفقیت‌آمیز بود.'];
-
-    } catch (PDOException $e) {
+    } catch (Throwable $e) {
         unset($_SESSION['admin_id'], $_SESSION['admin_password_proof']);
         error_log('Admin login: ' . $e->getMessage());
         return ['success' => false, 'message' => 'ورود موقتاً در دسترس نیست.'];
@@ -289,25 +260,5 @@ function adminLogout(): void
  */
 function getClientIp(): string
 {
-    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-    
-    // فقط در صورتی هدرهای پراکسی بررسی می‌شوند که درخواست از کلودفلر یا لوکال‌هاست/ریورس‌پروکسی باشد
-    $trustedProxies = ['127.0.0.1', '::1'];
-    $isFromProxy = in_array($remoteAddr, $trustedProxies, true) || 
-                   (!empty($_SERVER['HTTP_CF_RAY']) && !empty($_SERVER['HTTP_CF_CONNECTING_IP']));
-
-    if ($isFromProxy) {
-        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']) && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP)) {
-            return trim($_SERVER['HTTP_CF_CONNECTING_IP']);
-        }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            $ipList = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-            $clientIp = trim($ipList[0]);
-            if (filter_var($clientIp, FILTER_VALIDATE_IP)) {
-                return $clientIp;
-            }
-        }
-    }
-
-    return filter_var($remoteAddr, FILTER_VALIDATE_IP) ? $remoteAddr : '127.0.0.1';
+    return coreClientIp();
 }

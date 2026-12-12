@@ -90,7 +90,8 @@ function sendKavenegarSms(
     string $message,
     ?string $sender = null,
     ?int $userId = null,
-    bool $logMessage = true
+    bool $logMessage = true,
+    ?int $localId = null
 ): array {
     $apiKey    = trim(getSystemSetting($pdo, 'kavenegar_api_key', ''));
     $defSender = trim(getSystemSetting($pdo, 'kavenegar_sender', ''));
@@ -139,6 +140,9 @@ function sendKavenegarSms(
     // Omit sender entirely to let Kavenegar use the account's default line.
     if ($effectiveSender !== '') {
         $postData['sender'] = $effectiveSender;
+    }
+    if ($localId !== null) {
+        $postData['localid'] = $localId;
     }
 
     [$response, $err, $httpCode] = CoreExternalTransport::http($url, [
@@ -415,5 +419,60 @@ function logSmsRecord(
     } catch (Throwable $e) {
         error_log("Failed to log SMS record: " . $e->getMessage());
         return null;
+    }
+}
+
+function refreshKavenegarDelivery(PDO $pdo): void
+{
+    $apiKey = trim(getSystemSetting($pdo, 'kavenegar_api_key', ''));
+    if ($apiKey === '') {
+        return;
+    }
+    $rows = $pdo->query("SELECT s.id, s.kavenegar_message_id
+        FROM sms_logs s LEFT JOIN sms_delivery_checks c ON c.log_id = s.id
+        WHERE s.status IN ('sent', 'queued') AND s.kavenegar_message_id IS NOT NULL
+            AND s.created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
+            AND (c.checked_at IS NULL OR c.checked_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE))
+        ORDER BY c.checked_at, s.id LIMIT 200")->fetchAll();
+    $ids = [];
+    foreach ($rows as $row) {
+        $messageId = (string)$row['kavenegar_message_id'];
+        if (ctype_digit($messageId)) {
+            $ids[$messageId][] = $row['id'];
+        }
+    }
+    if (!$ids) {
+        return;
+    }
+    $url = 'https://api.kavenegar.com/v1/' . rawurlencode($apiKey) . '/sms/status.json?'
+        . http_build_query(['messageid' => implode(',', array_keys($ids))]);
+    [$body, , $httpStatus] = CoreExternalTransport::http($url, [CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 5]);
+    $response = $body === false ? null : json_decode($body, true);
+    if ($httpStatus !== 200 || (int)($response['return']['status'] ?? 0) !== 200 || !is_array($response['entries'] ?? null)) {
+        error_log('Kavenegar delivery lookup unavailable');
+        return;
+    }
+
+    $record = $pdo->prepare('INSERT INTO sms_delivery_checks (log_id, checked_at) VALUES (?, NOW())
+        ON DUPLICATE KEY UPDATE checked_at = NOW()');
+    foreach ($ids as $logs) {
+        foreach ($logs as $logId) {
+            $record->execute([$logId]);
+        }
+    }
+    $update = $pdo->prepare("UPDATE sms_logs SET status = ? WHERE id = ? AND status IN ('sent', 'queued')");
+    foreach ($response['entries'] as $entry) {
+        $status = match ((int)($entry['status'] ?? 0)) {
+            4, 5 => 'sent',
+            6, 11, 13, 14 => 'undelivered',
+            10 => 'delivered',
+            default => null,
+        };
+        if ($status === null) {
+            continue;
+        }
+        foreach ($ids[(string)($entry['messageid'] ?? '')] ?? [] as $logId) {
+            $update->execute([$status, $logId]);
+        }
     }
 }

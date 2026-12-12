@@ -82,11 +82,11 @@ require __DIR__ . '/../../../includes/public_theme.php';
                         <div>
                             <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">روش دریافت کد تایید (OTP):</label>
                             <div class="grid grid-cols-2 gap-3">
-                                <button type="button" class="p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 <?= $isSmsEnabled ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-cyan-400' : 'border-slate-200 dark:border-slate-800 text-slate-500'; ?>" id="tabSms" onclick="selectChannel('sms')">
+                                <button type="button" class="p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 <?= $isSmsEnabled ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-cyan-400' : 'border-slate-200 dark:border-slate-800 text-slate-500'; ?>" id="tabSms" aria-pressed="<?= $isSmsEnabled ? 'true' : 'false' ?>" onclick="selectChannel('sms')">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                                     پیامک (کاوه‌نگار)
                                 </button>
-                                <button type="button" class="p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 <?= !$isSmsEnabled ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-cyan-400' : 'border-slate-200 dark:border-slate-800 text-slate-500'; ?>" id="tabEmail" onclick="selectChannel('email')">
+                                <button type="button" class="p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 <?= !$isSmsEnabled ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-cyan-400' : 'border-slate-200 dark:border-slate-800 text-slate-500'; ?>" id="tabEmail" aria-pressed="<?= !$isSmsEnabled ? 'true' : 'false' ?>" onclick="selectChannel('email')">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                                     ایمیل / جیمیل
                                 </button>
@@ -159,9 +159,9 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     <button type="button" id="btnResendOtp" onclick="handleResendOtp()" class="hidden font-bold text-blue-600 dark:text-cyan-400 hover:underline">
                         ارسال مجدد کد
                     </button>
-                    <a href="javascript:void(0)" onclick="goToStep(1)" class="hover:underline">
-                        تغییر شماره / ایمیل
-                    </a>
+                    <button type="button" onclick="goToStep(1)" class="hover:underline">
+                        تغییر شماره یا ایمیل
+                    </button>
                 </div>
             </div>
 
@@ -246,6 +246,8 @@ require __DIR__ . '/../../../includes/public_theme.php';
 
         function selectChannel(ch) {
             currentChannel = ch;
+            document.getElementById('tabSms')?.setAttribute('aria-pressed', String(ch === 'sms'));
+            document.getElementById('tabEmail')?.setAttribute('aria-pressed', String(ch === 'email'));
             const tabSms = document.getElementById('tabSms');
             const tabEmail = document.getElementById('tabEmail');
             if (ch === 'sms') {
@@ -322,7 +324,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             btn.innerHTML = 'در حال ارسال کد...';
             hideAlert();
 
-            fetch('forgot_password.php?format=json<?= $continueToWallet ? '&continue=wallet' : '' ?>', {
+            fetch('forgot_password.php?format=json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: new URLSearchParams({
@@ -383,7 +385,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             btn.innerHTML = 'در حال بررسی...';
             hideAlert();
 
-            fetch('forgot_password.php?format=json<?= $continueToWallet ? '&continue=wallet' : '' ?>', {
+            fetch('forgot_password.php?format=json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: new URLSearchParams({
@@ -432,7 +434,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             btn.innerHTML = 'در حال ذخیره رمز...';
             hideAlert();
 
-            fetch('forgot_password.php?format=json<?= $continueToWallet ? '&continue=wallet' : '' ?>', {
+            fetch('forgot_password.php?format=json', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: new URLSearchParams({

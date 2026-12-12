@@ -11,7 +11,8 @@ $currentPage = 'health.php';
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
-require_once __DIR__ . '/../includes/invoice_payment.php';
+require_once __DIR__ . '/../includes/schema_migrations.php';
+require_once __DIR__ . '/../includes/display.php';
 requireAdminPermission('settings.manage');
 $currentAdmin = getCurrentAdmin();
 
@@ -33,29 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($action === 'sync_schema') {
             try {
-                foreach (['invoice_integrations', 'sso_codes', 'integration_sms_limits', 'integration_sms_logs', 'password_reset_requests', 'user_browser_sessions'] as $table) {
-                    $pdo->query("SELECT 1 FROM `{$table}` LIMIT 0");
+                $pending = corePendingMigrations($pdo);
+                if ($pending) {
+                    $actionErr = 'مهاجرت‌های پایگاه داده هنوز اجرا نشده‌اند.';
+                } else {
+                    $actionMsg = 'نسخهٔ پایگاه داده با این نسخهٔ برنامه هماهنگ است.';
                 }
-                $actionMsg = 'جدول‌های ارتقا در دسترس‌اند.';
             } catch (Throwable $e) {
                 $actionErr = 'جدول‌های ارتقا آماده نیستند. فایل مهاجرت را از cPanel وارد کنید.';
-            }
-        } elseif ($action === 'reconcile_invoice' && !hasAdminPermission('finance.manage')) {
-            $actionErr = 'شما مجوز ثبت و تطبیق پرداخت را ندارید.';
-        } elseif ($action === 'reconcile_invoice') {
-            $number = trim((string)($_POST['invoice_num'] ?? ''));
-            try {
-                $invoice = $number === '' ? null : findInvoice($pdo, $number);
-                if (!$invoice || empty($invoice['authority'])) {
-                    $actionErr = 'فاکتور معتبر پیدا نشد.';
-                } elseif ($invoice['status'] === 'paid' || verifyInvoicePayment($pdo, $invoice)) {
-                    $actionMsg = 'ثبت پرداخت در هسته تأیید شد.';
-                } else {
-                    $actionErr = 'درگاه هنوز پرداخت را تأیید نکرده است.';
-                }
-            } catch (Throwable $e) {
-                error_log('Invoice reconciliation: ' . $e->getMessage());
-                $actionErr = 'تطبیق فاکتور انجام نشد. لاگ PHP را بررسی کنید.';
             }
         } elseif ($action === 'prune_tokens') {
             $delCount = $pdo->exec("DELETE FROM user_tokens WHERE expires_at < NOW()");
@@ -300,27 +286,13 @@ require_once __DIR__ . '/../core/ModuleManager.php';
 $isZpEnabled = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
 $isKnEnabled = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
 
+$operationsLast = getSystemSetting($pdo, 'core_operations_last_completed', '');
 $merchantId = getSystemSetting($pdo, 'zarinpal_merchant_id', '');
 $isSandbox  = (getSystemSetting($pdo, 'zarinpal_sandbox', '1') === '1');
 
-if ($isZpEnabled) {
-    $zpTest = checkNetworkEndpoint('https://payment.zarinpal.com/pg/v4/payment/request.json', 'payment.zarinpal.com', 443);
-    if (!$zpTest['success']) {
-        $zpTest = checkNetworkEndpoint('https://api.zarinpal.com', 'api.zarinpal.com', 443);
-    }
-} else {
-    $zpTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول خاموش', 'message' => 'ماژول درگاه پرداخت زرین‌پال خاموش است.'];
-}
-
-if ($isKnEnabled) {
-    $knTest = checkNetworkEndpoint('https://api.kavenegar.com/v1/', 'api.kavenegar.com', 443);
-} else {
-    $knTest = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—', 'method' => 'ماژول خاموش', 'message' => 'ماژول پیامک کاوه‌نگار خاموش است.'];
-}
-
-$dnsTest = checkNetworkEndpoint('https://1.1.1.1', '1.1.1.1', 443);
-$zpPingSuccess = $zpTest['success'];
-$knPingSuccess = $knTest['success'];
+$unchecked = ['success' => false, 'latency' => 0, 'http_code' => 0, 'ip' => '—',
+    'method' => 'بررسی نشده', 'message' => 'برای بررسی اتصال، آزمایش شبکه را اجرا کنید.'];
+$zpTest = $knTest = $dnsTest = $unchecked;
 
 // ۴. بررسی فایل قفل امنیتی
 $lockPath = __DIR__ . '/../config/installed.lock';
@@ -361,27 +333,18 @@ require_once __DIR__ . '/layout_header.php';
         </div>
         <div>
             <div class="flex items-center gap-3">
-                <h2 class="text-lg font-black text-slate-800 dark:text-slate-100">شاخص سلامت و پایداری هسته مرکزی</h2>
+                <h2 class="text-lg font-black text-slate-800 dark:text-slate-100">پیش‌نیازهای نصب و یکپارچگی داده</h2>
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold <?= $healthScore >= 90 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : ($healthScore >= 70 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'); ?>">
-                    <?= $healthScore === null ? 'وضعیت نامشخص' : $healthScore . '٪ پایدار'; ?>
+                    <?= $healthScore === null ? 'وضعیت نامشخص' : ($healthScore === 100 ? 'آماده' : 'نیازمند بررسی'); ?>
                 </span>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                پایش خودکار پایگاه داده، جداول متمرکز، کیف پول‌ها، سلامت اکستنشن‌های PHP و وب‌سرویس‌ها
+                بررسی جدول‌ها، کیف پول‌ها و افزونه‌های PHP. وضعیت اتصال در بخش آزمایش شبکه نمایش داده می‌شود.
             </p>
+            <p class="text-xs text-slate-500 mt-1">آخرین اجرای کامل پردازش پس‌زمینه: <bdi><?= htmlspecialchars(coreDisplayDate($operationsLast)); ?></bdi></p>
             <p class="text-xs text-slate-500 mt-1">زمان بررسی: <bdi><?= htmlspecialchars(date('Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></bdi></p>
         </div>
     </div>
-
-    <?php if (hasAdminPermission('settings.manage') && hasAdminPermission('finance.manage')): ?>
-        <form method="POST" class="flex flex-wrap gap-2 items-center">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-            <input type="hidden" name="maintenance_action" value="reconcile_invoice">
-            <label for="reconcile-invoice" class="text-xs font-bold">شماره فاکتور برای تطبیق با زرین‌پال</label>
-            <input id="reconcile-invoice" name="invoice_num" class="rounded-xl border p-2 text-xs text-slate-900" maxlength="64" dir="ltr" required>
-            <button type="submit" class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white">استعلام و ثبت پرداخت</button>
-        </form>
-    <?php endif; ?>
 
     <!-- دکمه‌های عملیات نگهداری سریع -->
     <div class="flex items-center gap-2 flex-wrap">
@@ -638,7 +601,7 @@ require_once __DIR__ . '/layout_header.php';
                 </div>
                 <button type="button" id="btnRetestNetwork" onclick="runLiveNetworkTest()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    تست مجدد زنده
+                    بررسی اتصال
                 </button>
             </div>
 
@@ -647,13 +610,13 @@ require_once __DIR__ . '/layout_header.php';
                 <div class="p-4 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
                     <div class="flex items-center justify-between mb-2">
                         <span class="text-xs font-bold text-slate-700 dark:text-slate-200">گذرگاه اینترنت و DNS</span>
-                        <span id="dnsStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $dnsTest['success'] ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'; ?>">
-                            <?= $dnsTest['success'] ? 'متصل' : 'قطع ارتباط'; ?>
+                        <span id="dnsStatusBadge" role="status" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-500">
+                            بررسی نشده
                         </span>
                     </div>
                     <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                         <div>مقصد: <span class="text-slate-700 dark:text-slate-300 font-mono">1.1.1.1 (Cloudflare)</span></div>
-                        <div>پینگ: <b id="dnsLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $dnsTest['latency']; ?>ms</b></div>
+                        <div>پینگ: <b id="dnsLatency" class="text-blue-600 dark:text-blue-400 font-mono">—</b></div>
                     </div>
                 </div>
 
@@ -664,7 +627,7 @@ require_once __DIR__ . '/layout_header.php';
                         <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono">IPv4</span>
                     </div>
                     <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-                        <div>آدرس: <code id="serverOutIp" class="text-slate-800 dark:text-slate-200 font-mono font-bold"><?= htmlspecialchars($serverOutboundIp ?? 'در حال استعلام'); ?></code></div>
+                        <div>آدرس: <code id="serverOutIp" class="text-slate-800 dark:text-slate-200 font-mono font-bold"><?= htmlspecialchars($serverOutboundIp ?? 'بررسی نشده'); ?></code></div>
                         <div class="text-[10px] text-slate-400">جهت لیست سفید وب‌سرویس‌ها</div>
                     </div>
                 </div>
@@ -678,12 +641,12 @@ require_once __DIR__ . '/layout_header.php';
                     <div class="p-3 rounded-xl bg-slate-50/40 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800">
                         <div class="flex items-center justify-between mb-1">
                             <span class="text-xs font-bold text-slate-700 dark:text-slate-300">درگاه زرین‌پال</span>
-                            <span id="zpStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $zpPingSuccess ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : ($isZpEnabled ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'); ?>">
-                                <?= $zpPingSuccess ? 'متصل' : ($isZpEnabled ? 'قطع' : 'خاموش'); ?>
+                            <span id="zpStatusBadge" role="status" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-500">
+                                <?= $isZpEnabled ? 'بررسی نشده' : 'خاموش' ?>
                             </span>
                         </div>
                         <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                            <div>پینگ: <b id="zpLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $isZpEnabled ? $zpTest['latency'] . 'ms' : '—'; ?></b></div>
+                            <div>پینگ: <b id="zpLatency" class="text-blue-600 dark:text-blue-400 font-mono">—</b></div>
                             <div>آی‌پی: <span id="zpIp" class="font-mono text-[10px]"><?= htmlspecialchars($zpTest['ip']); ?></span></div>
                         </div>
                     </div>
@@ -692,12 +655,12 @@ require_once __DIR__ . '/layout_header.php';
                     <div class="p-3 rounded-xl bg-slate-50/40 dark:bg-slate-800/20 border border-slate-100 dark:border-slate-800">
                         <div class="flex items-center justify-between mb-1">
                             <span class="text-xs font-bold text-slate-700 dark:text-slate-300">پیامک کاوه‌نگار</span>
-                            <span id="knStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold <?= $knPingSuccess ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : ($isKnEnabled ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'); ?>">
-                                <?= $knPingSuccess ? 'متصل' : ($isKnEnabled ? 'قطع' : 'خاموش'); ?>
+                            <span id="knStatusBadge" role="status" class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-500">
+                                <?= $isKnEnabled ? 'بررسی نشده' : 'خاموش' ?>
                             </span>
                         </div>
                         <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                            <div>پینگ: <b id="knLatency" class="text-blue-600 dark:text-blue-400 font-mono"><?= $isKnEnabled ? $knTest['latency'] . 'ms' : '—'; ?></b></div>
+                            <div>پینگ: <b id="knLatency" class="text-blue-600 dark:text-blue-400 font-mono">—</b></div>
                             <div>آی‌پی: <span id="knIp" class="font-mono text-[10px]"><?= htmlspecialchars($knTest['ip']); ?></span></div>
                         </div>
                     </div>

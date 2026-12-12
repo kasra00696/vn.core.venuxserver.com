@@ -6,6 +6,7 @@ if (!defined('VENUX_CORE')) {
 
 require_once __DIR__ . '/client_auth.php';
 require_once __DIR__ . '/zarinpal.php';
+require_once __DIR__ . '/../core/ModuleManager.php';
 
 const CORE_WALLET_CLIENT = 'core_wallet';
 
@@ -25,6 +26,9 @@ function findInvoice(PDO $pdo, string $invoiceNum, string $authority = ''): ?arr
 
 function invoiceStatus(array $invoice): string
 {
+    if ($invoice['status'] === 'pending' && array_key_exists('authority', $invoice) && empty($invoice['authority'])) {
+        return 'failed';
+    }
     if ($invoice['status'] === 'pending' && !empty($invoice['checkout_expired'])) {
         return 'expired';
     }
@@ -67,14 +71,45 @@ function invoiceReturn(array $invoice, string $status): void
     exit;
 }
 
+function recordInvoiceEvent(PDO $pdo, int $id, string $event, ?string $detail = null): void
+{
+    $pdo->prepare('INSERT INTO invoice_events (invoice_id, event, detail) VALUES (?, ?, ?)')
+        ->execute([$id, $event, $detail]);
+}
+
 function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
+{
+    if ($invoice['status'] === 'paid') {
+        return $invoice;
+    }
+    $key = hash('sha256', 'venux-verify:' . $invoice['id']);
+    $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+    $lock->execute([$key]);
+    if ((int)$lock->fetchColumn() !== 1) {
+        return null;
+    }
+    try {
+        $current = findInvoice($pdo, $invoice['invoice_num']);
+        if (!$current || empty($current['authority'])) {
+            return null;
+        }
+        return $current['status'] === 'paid' ? $current : settleCoreInvoice($pdo, $current);
+    } finally {
+        $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$key]);
+    }
+}
+
+function settleCoreInvoice(PDO $pdo, array $invoice): ?array
 {
     $merchant = $invoice['merchant_id'] ?? getSystemSetting($pdo, 'zarinpal_merchant_id', '');
     $sandbox = $invoice['sandbox'] === null
         ? getSystemSetting($pdo, 'zarinpal_sandbox', '0') === '1' : (bool)$invoice['sandbox'];
     $result = verifyZarinPalPayment($merchant, (int)$invoice['amount_irr'], $invoice['authority'], $sandbox);
     if (!$result['success'] || $result['ref_id'] === '') {
-        error_log('Payment verification pending for invoice ' . $invoice['invoice_num']);
+        $providerCode = $result['error_code'] ?? $result['code'] ?? null;
+        $event = $providerCode === null ? 'gateway_unavailable'
+            : ((int)$providerCode === -51 ? 'not_confirmed' : 'gateway_review');
+        recordInvoiceEvent($pdo, (int)$invoice['id'], $event, is_numeric($providerCode) ? (string)(int)$providerCode : null);
         return null;
     }
 
@@ -133,6 +168,11 @@ function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
 
         $pdo->prepare("UPDATE invoices SET status = 'paid', payment_ref_id = ?, card_pan = COALESCE(?, card_pan), paid_at = COALESCE(paid_at, NOW()) WHERE id = ?")
             ->execute([$result['ref_id'], $result['card_pan'], $current['id']]);
+        recordInvoiceEvent($pdo, (int)$current['id'], 'settled', (string)$result['ref_id']);
+        if (!$alreadyRecorded && $userId > 0) {
+            $pdo->prepare('INSERT INTO invoice_notification_jobs (invoice_id, provider_local_id) VALUES (?, ?)')
+                ->execute([$current['id'], random_int(1000000000000, 9007199254740991)]);
+        }
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -150,17 +190,6 @@ function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
     }
     if ($userId > 0) {
         logUserActivity($pdo, $userId, 'payment_success', 'success', 'پرداخت فاکتور ' . $current['invoice_num'] . ' ثبت شد.');
-    }
-    try {
-        VenuxModuleManager::triggerHook('on_payment_success', [
-            'invoice' => $current,
-            'invoice_num' => $current['invoice_num'],
-            'amount_irr' => (int)$current['amount_irr'],
-            'ref_id' => $result['ref_id'],
-            'user_id' => $userId,
-        ]);
-    } catch (Throwable $e) {
-        error_log('Payment notification failed for invoice ' . $current['invoice_num']);
     }
     return $current;
 }

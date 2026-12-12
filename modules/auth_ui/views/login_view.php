@@ -76,13 +76,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                         </div>
                     </div>
 
-                    <?php if (function_exists('getClientDetailedMetadata')): ?>
-                        <?php $meta = getClientDetailedMetadata(); ?>
-                        <div class="p-3 rounded-xl bg-slate-100/50 dark:bg-slate-800/30 text-[11px] text-slate-400 text-right space-y-1 mb-5">
-                            <div>آی‌پی اتصال: <code class="text-slate-700 dark:text-slate-300 font-mono"><?= htmlspecialchars($meta['ip']); ?></code></div>
-                            <div>سیستم‌عامل و مرورگر: <span class="text-slate-700 dark:text-slate-300"><?= htmlspecialchars($meta['os'] . ' / ' . $meta['browser']); ?></span></div>
-                        </div>
-                    <?php endif; ?>
+                    <p class="mb-5"><a href="/account.php">حساب ونوکس و امنیت</a> · <a href="/user_wallet.php">کیف پول و رسیدها</a></p>
 
                     <form method="POST" action="user_login.php">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
@@ -98,7 +92,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                 <div class="text-center mb-8">
                     <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 mb-3">
                         <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
-                        <span>VENUX SSO CORE</span>
+                        <span>حساب ونوکس</span>
                     </div>
                     <h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-50 tracking-tight">ورود به حساب کاربری</h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">احراز هویت متمرکز اکوسیستم سرور و خدمات ونوکس</p>

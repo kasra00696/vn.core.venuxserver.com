@@ -1,0 +1,133 @@
+<?php
+
+define('VENUX_CORE', true);
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/account_security.php';
+
+header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
+$pdo = getDBConnection();
+$user = resumeCoreBrowserSession($pdo, '', '', '')['user'] ?? null;
+if (!$user) {
+    header('Location: /user_login.php?continue=account', true, 303);
+    exit;
+}
+
+startSecureSession();
+$id = (int)$user['id'];
+$error = '';
+$message = $_SESSION['core_account_message'] ?? '';
+unset($_SESSION['core_account_message']);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
+            throw new DomainException('فرم منقضی شده است. دوباره تلاش کنید.');
+        }
+        if (($_POST['action'] ?? '') === 'logout') {
+            endCoreBrowserSession($pdo);
+            unset($_SESSION['core_contact']);
+            header('Location: /user_login.php', true, 303);
+            exit;
+        }
+        $_SESSION['core_account_message'] = coreAccountWrite($pdo, $user, $_POST);
+        header('Location: /account.php', true, 303);
+        exit;
+    } catch (DomainException $e) {
+        $error = $e->getMessage();
+    } catch (Throwable $e) {
+        error_log('Core account update failed: ' . $e->getCode());
+        $error = $e instanceof PDOException && $e->getCode() === '23000'
+            ? 'راه تماس انتخاب‌شده در دسترس نیست.' : 'تغییر حساب انجام نشد. دوباره تلاش کنید.';
+    }
+}
+
+$lookup = $pdo->prepare('SELECT email, email_verified_at, phone, phone_verified_at FROM users WHERE id = ?');
+$lookup->execute([$id]);
+$contact = $lookup->fetch() ?: [];
+$lookup = $pdo->prepare('SELECT session_hash, os, browser, last_used_at FROM user_browser_sessions
+    WHERE user_id = ? AND expires_at > NOW() ORDER BY last_used_at DESC');
+$lookup->execute([$id]);
+$sessions = $lookup->fetchAll();
+$pending = $_SESSION['core_contact'] ?? [];
+$csrf = generateCsrfToken();
+$escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+require __DIR__ . '/includes/public_theme.php';
+?>
+<!doctype html>
+<html lang="fa" dir="rtl" class="<?= $themeClass ?>">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>حساب ونوکس</title>
+    <link rel="stylesheet" href="/assets/css/tailwind.css">
+    <link rel="stylesheet" href="/assets/css/style.css">
+    <script defer src="/assets/js/app.js"></script>
+</head>
+<body class="bg-[var(--bg-base)] text-[var(--text-primary)]">
+<main class="max-w-3xl mx-auto p-5 space-y-6">
+    <nav class="flex flex-wrap gap-4" aria-label="حساب">
+        <a href="/user_wallet.php">کیف پول و رسیدها</a>
+        <a href="#security-sessions">نشست‌ها</a>
+        <button type="button" class="btn-theme-toggle" aria-label="تغییر تم"><?= getVenuxThemeToggleSvg($isDarkTheme) ?></button>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+            <button type="submit" name="action" value="logout">خروج از این مرورگر</button>
+        </form>
+    </nav>
+    <h1 class="text-2xl font-bold">حساب <?= $escape($user['display_name'] ?: $user['username']) ?></h1>
+    <?php if ($error): ?><p role="alert" class="p-3 rounded-xl border border-red-500"><?= $escape($error) ?></p><?php endif; ?>
+    <?php if ($message): ?><p role="status" class="p-3 rounded-xl border border-emerald-500"><?= $escape($message) ?></p><?php endif; ?>
+    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4">
+        <h2 class="text-lg font-bold">راه‌های تماس و بازیابی</h2>
+        <?php foreach (['email' => 'ایمیل', 'phone' => 'شماره موبایل'] as $field => $label): ?>
+            <form method="post" class="space-y-2">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+                <input type="hidden" name="field" value="<?= $escape($field) ?>">
+                <label class="block"><?= $label ?> · <?= !empty($contact[$field . '_verified_at']) ? 'تأییدشده' : 'تأییدنشده' ?>
+                    <input class="block rounded border p-2 bg-transparent" type="<?= $field === 'email' ? 'email' : 'tel' ?>" dir="ltr"
+                        name="destination" autocomplete="<?= $field === 'email' ? 'email' : 'tel' ?>" value="<?= $escape($contact[$field] ?? '') ?>" required>
+                </label>
+                <label class="block">رمز فعلی <input class="block rounded border p-2 bg-transparent" type="password" name="password" autocomplete="current-password" required></label>
+                <button class="rounded-xl border px-4 py-2" type="submit" name="action" value="request_contact">دریافت کد تأیید <?= $label ?></button>
+            </form>
+        <?php endforeach; ?>
+        <?php if (($pending['id'] ?? null) === $id && ($pending['expires'] ?? 0) > time()): ?>
+            <form method="post" class="space-y-2">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+                <label class="block">کد فرستاده‌شده به <bdi><?= $escape($pending['destination']) ?></bdi>
+                    <input class="block rounded border p-2 bg-transparent" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+                </label>
+                <button class="rounded-xl border px-4 py-2" type="submit" name="action" value="verify_contact">تأیید و ذخیره</button>
+            </form>
+        <?php endif; ?>
+    </section>
+    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
+        <h2 class="text-lg font-bold">تغییر رمز</h2>
+        <p>با تغییر رمز، نشست‌های دیگر بسته می‌شوند.</p>
+        <form method="post" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+            <label class="block">رمز فعلی <input class="block rounded border p-2 bg-transparent" type="password" name="password" autocomplete="current-password" required></label>
+            <label class="block">رمز جدید <input class="block rounded border p-2 bg-transparent" type="password" name="new_password" autocomplete="new-password" minlength="6" required></label>
+            <label class="block">تکرار رمز جدید <input class="block rounded border p-2 bg-transparent" type="password" name="repeat_password" autocomplete="new-password" minlength="6" required></label>
+            <button class="rounded-xl border px-4 py-2" type="submit" name="action" value="change_password">تغییر رمز</button>
+        </form>
+    </section>
+    <section id="security-sessions" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
+        <h2 class="text-lg font-bold">دستگاه‌ها و نشست‌ها</h2>
+        <?php foreach ($sessions as $session): ?>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] py-2">
+                <span><?= $escape($session['browser']) ?> · <?= $escape($session['os']) ?> · <bdi><?= $escape($session['last_used_at']) ?></bdi></span>
+                <?php if ($session['session_hash'] === coreBrowserSessionHash()): ?><span>این مرورگر</span>
+                <?php else: ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+                        <input type="hidden" name="session" value="<?= $escape($session['session_hash']) ?>">
+                        <button class="rounded-xl border px-3 py-1" type="submit" name="action" value="end_session">بستن این نشست</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; ?>
+    </section>
+</main>
+</body>
+</html>

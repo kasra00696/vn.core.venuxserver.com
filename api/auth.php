@@ -101,7 +101,7 @@ switch ($action) {
             WHERE t.token = ? AND t.expires_at > NOW()
             LIMIT 1
         ");
-        $stmt->execute([$token]);
+        $stmt->execute([coreTokenDigest($token)]);
         $tokData = $stmt->fetch();
 
         if (!$tokData || $tokData['status'] !== 'active') {
@@ -182,7 +182,7 @@ switch ($action) {
         $emailInput = trim($input['email'] ?? '');
         $cleanEmail = ($emailInput !== '') ? $emailInput : ($currUser['email'] ?: null);
 
-        $phoneInput = trim($input['phone'] ?? '');
+        $phoneInput = corePhone($input['phone'] ?? '');
         $cleanPhone = ($phoneInput !== '') ? $phoneInput : ($currUser['phone'] ?: null);
 
         if (mb_strlen($displayName) > 100
@@ -191,46 +191,15 @@ switch ($action) {
             apiError(400, 'فرمت نام، ایمیل یا شماره موبایل نامعتبر است.');
         }
 
-        // بررسی یکتایی ایمیل در صورت تغییر
-        if ($cleanEmail && $cleanEmail !== $currUser['email']) {
-            $chkE = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id != ?");
-            $chkE->execute([$cleanEmail, $userId]);
-            if ($chkE->fetch()) {
-                http_response_code(400);
-                echo json_encode(['success' => false, 'message' => 'این آدرس ایمیل قبلاً توسط کاربر دیگری ثبت شده است.'], JSON_UNESCAPED_UNICODE);
-                exit;
-            }
+        if ($cleanPhone !== $currUser['phone'] || $cleanEmail !== $currUser['email']) {
+            apiError(409, 'برای تغییر شماره یا ایمیل، از بخش امنیت حساب ونوکس استفاده کنید.');
         }
 
-        // بررسی یکتایی شماره موبایل در صورت تغییر
-        if ($cleanPhone && $cleanPhone !== $currUser['phone']) {
-            $chkP = $pdo->prepare("SELECT id FROM users WHERE phone = ? AND id != ?");
-            $chkP->execute([$cleanPhone, $userId]);
-            if ($chkP->fetch()) {
-                http_response_code(400);
-                echo json_encode(['success' => false, 'message' => 'این شماره موبایل قبلاً توسط کاربر دیگری ثبت شده است.'], JSON_UNESCAPED_UNICODE);
-                exit;
-            }
-        }
-
-        $upStmt = $pdo->prepare("
-            UPDATE users SET 
-                display_name = ?,
-                email = ?,
-                phone = ?,
-                updated_at = NOW()
+        $upStmt = $pdo->prepare("UPDATE users SET display_name = ?, updated_at = NOW()
             WHERE users.id = ? AND users.status = 'active' AND EXISTS (
                 SELECT 1 FROM user_tokens t WHERE t.user_id = users.id AND t.token = ? AND t.expires_at > NOW()
-            )
-        ");
-        try {
-            $upStmt->execute([$displayName, $cleanEmail, $cleanPhone, $userId, $token]);
-        } catch (PDOException $e) {
-            if ($e->getCode() === '23000') {
-                apiError(409, 'ایمیل یا شماره موبایل قبلاً ثبت شده است.');
-            }
-            throw $e;
-        }
+            )");
+        $upStmt->execute([$displayName, $userId, coreTokenDigest($token)]);
         if ($upStmt->rowCount() === 0 && activeCoreUserId($pdo, $token) === null) {
             apiError(401, 'نشست کاربر دیگر معتبر نیست.');
         }
@@ -261,7 +230,7 @@ switch ($action) {
 
     case 'logout':
         if ($token) {
-            $pdo->prepare("DELETE FROM user_tokens WHERE token = ?")->execute([$token]);
+            $pdo->prepare("DELETE FROM user_tokens WHERE token = ?")->execute([coreTokenDigest($token)]);
         }
         echo json_encode(['success' => true, 'message' => 'توکن با موفقیت باطل شد.'], JSON_UNESCAPED_UNICODE);
         break;

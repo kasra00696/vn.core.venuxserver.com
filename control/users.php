@@ -64,9 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
             UPDATE users 
             SET is_verified = 1, 
                 national_id = ?, 
-                address = ?, 
-                phone_verified_at = IFNULL(phone_verified_at, NOW()), 
-                email_verified_at = IFNULL(email_verified_at, NOW()) 
+                address = ?
             WHERE id = ?
         ")->execute([$nationalId ?: null, $address ?: null, $userId]);
 
@@ -78,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
     if ($action === 'create_user') {
         $username    = trim($_POST['username'] ?? '');
         $displayName = trim($_POST['display_name'] ?? '');
-        $phone       = trim($_POST['phone'] ?? '') ?: null;
+        $phone       = corePhone($_POST['phone'] ?? '') ?: null;
         $email       = trim($_POST['email'] ?? '') ?: null;
         $password    = $_POST['password'] ?? '';
         $isVerified  = !empty($_POST['is_verified']) ? 1 : 0;
@@ -86,6 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
         $address     = trim($_POST['address'] ?? '') ?: null;
 
         if (empty($username) || (empty($phone) && empty($email)) || !is_string($password) || strlen($password) < 6
+            || ($phone !== null && !preg_match('/^09[0-9]{9}$/D', $phone))
+            || ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL))
             || strlen($password) > 72 || str_contains($password, "\0")) {
             header('Location: users.php?err=invalid_data');
             exit;
@@ -100,11 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
                 INSERT INTO users (uuid, username, display_name, phone, phone_verified_at, email, email_verified_at, national_id, address, password_hash, is_verified, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
             ");
-            $phoneVerified = $isVerified && $phone !== null ? date('Y-m-d H:i:s') : null;
-            $emailVerified = $isVerified && $email !== null ? date('Y-m-d H:i:s') : null;
 
             $stmt->execute([
-                $uuid, $username, $displayName ?: $username, $phone, $phoneVerified, $email, $emailVerified, $nationalId, $address, $passHash, $isVerified
+                $uuid, $username, $displayName ?: $username, $phone, null, $email, null, $nationalId, $address, $passHash, $isVerified
             ]);
 
             $newUserId = $pdo->lastInsertId();
@@ -467,24 +465,24 @@ require_once __DIR__ . '/layout_header.php';
                 </div>
 
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">نام و نام خانوادگی نمایشی</label>
-                    <input type="text" name="display_name" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="مثال: کسری باقری">
+                    <label for="create-display_name" class="block font-bold text-[var(--text-secondary)] mb-1">نام و نام خانوادگی نمایشی</label>
+                    <input type="text" name="display_name" id="create-display_name" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="مثال: کسری باقری">
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل</label>
-                        <input type="text" name="phone" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="09120000000">
+                        <label for="create-phone" class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل</label>
+                        <input type="text" name="phone" id="create-phone" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="09120000000">
                     </div>
                     <div>
-                        <label class="block font-bold text-[var(--text-secondary)] mb-1">ایمیل</label>
-                        <input type="email" name="email" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="client@example.com">
+                        <label for="create-email" class="block font-bold text-[var(--text-secondary)] mb-1">ایمیل</label>
+                        <input type="email" name="email" id="create-email" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="client@example.com">
                     </div>
                 </div>
 
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">رمز عبور کاربر</label>
-                    <input type="password" name="password" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" autocomplete="new-password" minlength="6" required>
+                    <label for="create-password" class="block font-bold text-[var(--text-secondary)] mb-1">رمز عبور کاربر</label>
+                    <input type="password" name="password" id="create-password" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" autocomplete="new-password" minlength="6" required>
                 </div>
 
                 <div class="p-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-2">
@@ -495,12 +493,12 @@ require_once __DIR__ . '/layout_header.php';
 
                     <div id="verifiedFields" class="hidden space-y-2 pt-2 border-t border-[var(--border-subtle)]">
                         <div>
-                            <label class="block font-bold text-[var(--text-secondary)] mb-1">کد ملی (۱۰ رقمی)</label>
-                            <input type="text" name="national_id" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]" placeholder="0012345678">
+                            <label for="create-national_id" class="block font-bold text-[var(--text-secondary)] mb-1">کد ملی (۱۰ رقمی)</label>
+                            <input type="text" name="national_id" id="create-national_id" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]" placeholder="0012345678">
                         </div>
                         <div>
-                            <label class="block font-bold text-[var(--text-secondary)] mb-1">آدرس پستی</label>
-                            <textarea name="address" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]" rows="2" placeholder="استان، شهر، خیابان..."></textarea>
+                            <label for="create-address" class="block font-bold text-[var(--text-secondary)] mb-1">آدرس پستی</label>
+                            <textarea name="address" id="create-address" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]" rows="2" placeholder="استان، شهر، خیابان..."></textarea>
                         </div>
                     </div>
                 </div>

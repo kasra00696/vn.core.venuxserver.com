@@ -8,6 +8,8 @@
 define('VENUX_CORE', true);
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/client_auth.php';
+require_once __DIR__ . '/../includes/display.php';
+require_once __DIR__ . '/data_status.php';
 requireAdminPermission('users.view');
 
 $pdo = getDBConnection();
@@ -34,27 +36,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
 
     if ($action === 'update_profile') {
         $displayName = trim($_POST['display_name'] ?? '');
-        $phone       = trim($_POST['phone'] ?? '') ?: null;
+        $phone       = corePhone($_POST['phone'] ?? '') ?: null;
         $email       = trim($_POST['email'] ?? '') ?: null;
         $nationalId  = trim($_POST['national_id'] ?? '') ?: null;
         $address     = trim($_POST['address'] ?? '') ?: null;
         $isVerified  = !empty($_POST['is_verified']) ? 1 : 0;
         $status      = $_POST['status'] ?? 'active';
 
-        if (!in_array($status, ['active', 'suspended', 'banned'], true)) {
+        if (!in_array($status, ['active', 'suspended', 'banned'], true)
+            || ($phone !== null && !preg_match('/^09[0-9]{9}$/D', $phone))
+            || ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL))) {
             http_response_code(400);
             exit;
         }
         try {
             $pdo->beginTransaction();
+            $original = $pdo->prepare('SELECT phone, email FROM users WHERE id = ? FOR UPDATE');
+            $original->execute([$userId]);
+            $contact = $original->fetch();
+            if (!$contact) {
+                $pdo->rollBack();
+                header('Location: users.php?err=user_not_found', true, 303);
+                exit;
+            }
+            $phoneChanged = $contact['phone'] !== $phone;
+            $emailChanged = $contact['email'] !== $email;
             $stmt = $pdo->prepare("
                 UPDATE users 
-                SET display_name = ?, phone = ?, email = ?, national_id = ?, address = ?, is_verified = ?, status = ?
+                SET phone_verified_at = IF(?, NULL, phone_verified_at), email_verified_at = IF(?, NULL, email_verified_at),
+                    display_name = ?, phone = ?, email = ?, national_id = ?, address = ?, is_verified = ?, status = ?
                 WHERE id = ?
             ");
-            $stmt->execute([$displayName, $phone, $email, $nationalId, $address, $isVerified, $status, $userId]);
+            $stmt->execute([(int)$phoneChanged, (int)$emailChanged, $displayName, $phone, $email, $nationalId, $address, $isVerified, $status, $userId]);
             if ($status !== 'active') {
                 revokeCoreUserTokens($pdo, $userId);
+            }
+            if ($status !== 'active' || $phoneChanged || $emailChanged) {
                 invalidateCorePasswordResets($pdo, $userId);
             }
             $pdo->commit();
@@ -127,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
 
 // دریافت مشخصات کامل کاربر و کیف پول
 $stmt = $pdo->prepare("
-    SELECT u.*, COALESCE(w.balance_irr, 0) as balance_irr, w.id as wallet_id
+    SELECT u.*, w.balance_irr as balance_irr, w.id as wallet_id
     FROM users u
     LEFT JOIN wallets w ON u.id = w.user_id
     WHERE u.id = ?
@@ -146,21 +163,21 @@ require_once __DIR__ . '/layout_header.php';
 $walletId = (int)($user['wallet_id'] ?? 0);
 
 // آمار مالی کاربر به تومان
-$userBalanceToman = (int)(($user['balance_irr'] ?? 0) / 10);
-$userDepositsToman = 0;
-$userPurchasesToman = 0;
+$userBalanceToman = $user['balance_irr'] === null ? null : intdiv((int)$user['balance_irr'], 10);
+$userDepositsToman = null;
+$userPurchasesToman = null;
 if ($canViewFinance && $walletId > 0) {
     try {
-        $s1 = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE wallet_id = ? AND amount > 0");
+        $s1 = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE wallet_id = ? AND type = 'gateway_deposit'");
         $s1->execute([$walletId]);
         $userDepositsToman = (int)($s1->fetchColumn() / 10);
 
-        $s2 = $pdo->prepare("SELECT COALESCE(ABS(SUM(amount)), 0) FROM wallet_transactions WHERE wallet_id = ? AND amount < 0");
+        $s2 = $pdo->prepare("SELECT COALESCE(ABS(SUM(amount)), 0) FROM wallet_transactions WHERE wallet_id = ? AND amount < 0 AND type IN ('service_purchase','market_purchase')");
         $s2->execute([$walletId]);
         $userPurchasesToman = (int)($s2->fetchColumn() / 10);
     } catch (Exception $e) {
-        $userDepositsToman = 0;
-        $userPurchasesToman = 0;
+        $userDepositsToman = null;
+        $userPurchasesToman = null;
     }
 }
 
@@ -282,7 +299,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
 
             <div class="my-2">
                 <span class="text-2xl sm:text-3xl font-black tracking-tight text-white font-mono block">
-                    <?= number_format($userBalanceToman); ?>
+                    <?= controlMetric($userBalanceToman, 'user-finance'); ?>
                 </span>
                 <span class="text-[11px] text-slate-400 mt-0.5 block">اعتبار در دسترس در هسته</span>
             </div>
@@ -303,7 +320,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-emerald-600 font-mono"><?= number_format($userDepositsToman); ?></span>
+            <span class="text-2xl font-black text-emerald-600 font-mono"><?= controlMetric($userDepositsToman, 'user-finance'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان شارژ تاییدشده</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -311,7 +328,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
         </div>
     </div>
 
-    <!-- مجموع خریدها و خدمات -->
+    <!-- خرید از موجودی کیف پول و خدمات -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-bold text-[var(--text-muted)]">مجموع خریدها</span>
@@ -320,11 +337,11 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($userPurchasesToman); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($userPurchasesToman, 'user-finance'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان خدمات مصرفی</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-            خرید سرور، VMP و سرویس‌ها
+            مبلغ کسرشده برای خرید سرویس
         </div>
     </div>
 

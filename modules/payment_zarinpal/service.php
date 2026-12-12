@@ -208,7 +208,7 @@ function verifyZarinPalPayment(
         ];
     }
 
-    $code = $resData['data']['code'] ?? 0;
+    $code = (int)($resData['data']['code'] ?? 0);
 
     if (in_array($code, [100, 101])) {
         return [

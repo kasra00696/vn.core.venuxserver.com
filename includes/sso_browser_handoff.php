@@ -84,7 +84,7 @@ function attachSsoHandoff(PDO $pdo, array $result, ?array $handoff): array
         }
         $token = $pdo->prepare('SELECT 1 FROM user_tokens
             WHERE user_id = ? AND token = ? AND expires_at > NOW() FOR UPDATE');
-        $token->execute([$userId, $result['token_data']['token']]);
+        $token->execute([$userId, coreTokenDigest($result['token_data']['token'])]);
         if (!$token->fetchColumn()) {
             $pdo->rollBack();
             return $result + ['browser_handoff_error' => 'login_required'];

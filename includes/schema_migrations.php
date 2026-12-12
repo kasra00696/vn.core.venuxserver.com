@@ -6,7 +6,7 @@ function coreSchemaFiles(): array
     return array_merge([$root . '/database.sql'], glob($root . '/migrations/[0-9]*.sql'));
 }
 
-function corePendingMigrations(PDO $pdo): array
+function corePendingMigrations(PDO $pdo, bool $allowNewer = false): array
 {
     $files = [];
     foreach (coreSchemaFiles() as $path) {
@@ -18,8 +18,14 @@ function corePendingMigrations(PDO $pdo): array
         return $files;
     }
 
+    $versions = array_filter(array_keys($files), static fn(string $name): bool => $name !== 'database.sql');
+    $latest = $versions ? max($versions) : 'database.sql';
     foreach ($pdo->query('SELECT version, checksum FROM schema_migrations') as $row) {
         $version = $row['version'];
+        if ($allowNewer && preg_match('/^[0-9]{8}_[a-z0-9_]+\.sql$/D', $version)
+            && $latest !== 'database.sql' && strcmp($version, $latest) > 0) {
+            continue;
+        }
         if (!isset($files[$version]) || !hash_equals($row['checksum'], coreSchemaChecksum(file_get_contents($files[$version])))) {
             throw new RuntimeException("Schema migration differs from this release: {$version}");
         }

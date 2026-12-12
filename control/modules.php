@@ -310,17 +310,23 @@ function getModuleSvgIcon($key) {
 
 <script>
     let rawDocMarkdown = '';
+    let docRequest;
+    document.getElementById('docModal').addEventListener('close', () => {
+        docRequest?.abort();
+        rawDocMarkdown = '';
+    });
 
     function openDocModal(moduleId, docType, title) {
-        const modal = document.getElementById('docModal');
         const modalTitle = document.getElementById('docModalTitle');
         const contentBox = document.getElementById('docModalContent');
         
         modalTitle.textContent = title;
         contentBox.innerHTML = '<div class="py-12 text-center text-[var(--text-muted)]">در حال دریافت مستندات...</div>';
-        modal.classList.add('active');
+        openModal('docModal');
+        docRequest?.abort();
+        docRequest = new AbortController();
 
-        fetch('modules.php?ajax_doc=1&mod=' + encodeURIComponent(moduleId) + '&type=' + encodeURIComponent(docType))
+        fetch('modules.php?ajax_doc=1&mod=' + encodeURIComponent(moduleId) + '&type=' + encodeURIComponent(docType), { signal: docRequest.signal })
             .then(res => res.json())
             .then(data => {
                 if (data.success && data.content) {
@@ -331,12 +337,13 @@ function getModuleSvgIcon($key) {
                 }
             })
             .catch(err => {
+                if (err.name === 'AbortError') return;
                 contentBox.innerHTML = '<div class="p-3 rounded-xl bg-red-500/10 text-red-500 text-xs">خطای ارتباط با سرور: ' + err.message + '</div>';
             });
     }
 
     function closeDocModal() {
-        document.getElementById('docModal').classList.remove('active');
+        closeModal('docModal');
         rawDocMarkdown = '';
     }
 

@@ -233,7 +233,7 @@ function sendSmtpMail(
 /**
  * ارسال کد بازیابی رمز عبور از طریق جیمیل / ایمیل
  */
-function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $minutes = 5): array
+function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $minutes = 5, bool $verifyContact = false): array
 {
     $smtpHost   = getSystemSetting($pdo, 'password_reset_smtp_host', 'smtp.gmail.com');
     $smtpPort   = (int)getSystemSetting($pdo, 'password_reset_smtp_port', '587');
@@ -281,6 +281,12 @@ function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $min
 
     $htmlBody = str_replace(array_keys($vars), array_values($vars), $template);
     $textBody = "کد بازیابی رمز عبور شما در {$companyName}: {$otpCode}\nاین کد به مدت {$minutes} دقیقه معتبر است.";
+
+    if ($verifyContact) {
+        $subject = 'تأیید ایمیل حساب ونوکس';
+        $textBody = "کد تأیید ایمیل حساب ونوکس: {$otpCode}\nاعتبار: {$minutes} دقیقه";
+        $htmlBody = '<p dir="rtl">' . nl2br(htmlspecialchars($textBody)) . '</p>';
+    }
 
     return CoreExternalTransport::mail($user['email'], $subject, $textBody, static fn() => sendSmtpMail(
         $smtpHost,
@@ -358,51 +364,39 @@ function sendPasswordResetSms(PDO $pdo, array $user, string $otpCode, int $minut
  */
 function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = 'auto', ?string $ip = null): array
 {
-    $ip = $ip ?: ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $ip = $ip ?: coreClientIp();
     $cleanId = trim($identifier);
 
     if (empty($cleanId)) {
         return ['success' => false, 'message' => 'لطفاً نام کاربری، ایمیل یا شماره موبایل خود را وارد نمایید.'];
     }
 
-    // یافتن کاربر در هسته
+    $publicId = random_int(1000000000, 9007199254740991);
+    $minutes = (int)getSystemSetting($pdo, 'password_reset_expiry_minutes', '5');
+    $otpExpiryMinutes = $minutes >= 2 && $minutes <= 30 ? $minutes : 5;
+    $accepted = [
+        'success' => true,
+        'request_id' => $publicId,
+        'channel' => in_array($channel, ['sms', 'email'], true) ? $channel : 'auto',
+        'masked_destination' => 'راه تماس تأییدشدهٔ حساب',
+        'expires_in_seconds' => $otpExpiryMinutes * 60,
+        'message' => 'اگر بازیابی برای این حساب ممکن باشد، کد تأیید را دریافت می‌کنید.',
+    ];
+    if (!reserveCoreAttempt($pdo, 'recovery-ip', $ip, 12, 600)) {
+        return $accepted;
+    }
     $user = findUserByLoginIdentifier($pdo, $cleanId);
-
-    if (!$user) {
-        // پیام خنثی جهت جلوگیری از اسکن و نشت نام‌های کاربری (Username Enumeration)
-        return [
-            'success' => false,
-            'message' => 'کاربری با این مشخصات در سامانه مرکزی یافت نشد.'
-        ];
+    if (!$user || $user['status'] !== 'active') {
+        return $accepted;
     }
-
-    if ($user['status'] === 'banned' || $user['status'] === 'suspended') {
-        return [
-            'success' => false,
-            'message' => 'این حساب کاربری مسدود شده است و امکان بازیابی رمز عبور وجود ندارد.'
-        ];
-    }
-
     $userId = (int)$user['id'];
-
-    // کنترل محدودیت تلاش (Rate Limit: حداکثر ۳ درخواست در ۱۰ دقیقه اخیر)
-    $rateStmt = $pdo->prepare("
-        SELECT COUNT(*) FROM password_reset_requests 
-        WHERE (user_id = ? OR ip_address = ?) AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
-    ");
-    $rateStmt->execute([$userId, $ip]);
-    $recentCount = (int)$rateStmt->fetchColumn();
-
-    if ($recentCount >= 5) {
-        return [
-            'success' => false,
-            'message' => 'تعداد درخواست‌های شما بیش از حد مجاز است. لطفاً ۱۰ دقیقه دیگر مجدداً تلاش فرمایید.'
-        ];
+    if (!reserveCoreAttempt($pdo, 'recovery-user', (string)$userId, 5, 600)) {
+        return $accepted;
     }
 
     // تعیین کانال ارسال (SMS یا Email)
-    $hasPhone = !empty($user['phone']);
-    $hasEmail = !empty($user['email']);
+    $hasPhone = !empty($user['phone']) && !empty($user['phone_verified_at']);
+    $hasEmail = !empty($user['email']) && !empty($user['email_verified_at']);
     $configChannel = getSystemSetting($pdo, 'password_reset_default_channel', 'user_choice');
 
     if ($channel === 'auto' || empty($channel)) {
@@ -421,23 +415,10 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         $selectedChannel = strtolower($channel);
     }
 
-    if ($selectedChannel === 'sms' && !$hasPhone) {
-        return ['success' => false, 'message' => 'شماره موبایلی برای این حساب جهت ارسال پیامک ثبت نشده است. لطفاً گزینه ایمیل را انتخاب فرمایید.'];
+    if (!($selectedChannel === 'sms' && $hasPhone) && !($selectedChannel === 'email' && $hasEmail)) {
+        return $accepted;
     }
-
-    if ($selectedChannel === 'email' && !$hasEmail) {
-        return ['success' => false, 'message' => 'آدرس ایمیلی برای این حساب جهت ارسال کد ثبت نشده است. لطفاً گزینه پیامک را انتخاب فرمایید.'];
-    }
-
-    if ($selectedChannel !== 'sms' && $selectedChannel !== 'email') {
-        return ['success' => false, 'message' => 'هیچ شماره موبایل یا ایمیل فعالی برای این حساب کاربری یافت نشد.'];
-    }
-
-    $destination = ($selectedChannel === 'sms') ? $user['phone'] : $user['email'];
-    $otpExpiryMinutes = (int)getSystemSetting($pdo, 'password_reset_expiry_minutes', '5');
-    if ($otpExpiryMinutes < 2 || $otpExpiryMinutes > 30) {
-        $otpExpiryMinutes = 5;
-    }
+    $destination = $selectedChannel === 'sms' ? $user['phone'] : $user['email'];
 
     // تولید کد امنیتی ۶ رقمی
     $otpCode = str_pad((string)random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
@@ -463,41 +444,12 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         $pdo->prepare("UPDATE password_reset_requests SET status = 'expired', otp_code = '', reset_token = NULL
             WHERE id = ? AND status = 'pending'")->execute([$requestId]);
         error_log('Password reset delivery failed for request ' . $requestId);
-        return ['success' => false, 'message' => 'ارسال کد تأیید انجام نشد.'];
+        return $accepted;
     }
-
-    // ماسک کردن مقصد جهت نمایش ایمن به کاربر (مثال: 0912***7890 یا a***r@gmail.com)
-    $maskedDest = $destination;
-    if ($selectedChannel === 'sms') {
-        if (strlen($destination) >= 10) {
-            $maskedDest = substr($destination, 0, 4) . '***' . substr($destination, -4);
-        }
-    } else {
-        $parts = explode('@', $destination);
-        if (count($parts) === 2) {
-            $name = $parts[0];
-            $domain = $parts[1];
-            $maskedName = (strlen($name) > 2) ? substr($name, 0, 2) . '***' : $name . '***';
-            $maskedDest = $maskedName . '@' . $domain;
-        }
-    }
-
-    logUserActivity(
-        $pdo,
-        $userId,
-        'password_reset_request',
-        'success',
-        "درخواست کد بازیابی رمز عبور از طریق {$selectedChannel} به {$maskedDest} ارسال گردید."
-    );
-
-    return [
-        'success'            => true,
-        'request_id'         => $requestId,
-        'channel'            => $selectedChannel,
-        'masked_destination' => $maskedDest,
-        'expires_in_seconds' => $otpExpiryMinutes * 60,
-        'message'            => "کد تایید ۶ رقمی به {$maskedDest} ارسال شد."
-    ];
+    $pdo->prepare("INSERT INTO core_recovery_challenges (public_id, request_id, expires_at)
+        VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))")->execute([$publicId, $requestId, $otpExpiryMinutes]);
+    logUserActivity($pdo, $userId, 'password_reset_request', 'success', 'کد بازیابی به راه تماس تأییدشده ارسال شد.');
+    return $accepted;
 }
 
 /**
@@ -557,14 +509,15 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
     $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
     $pdo->beginTransaction();
     try {
-        $account = $pdo->prepare("SELECT phone, email FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
+        $account = $pdo->prepare("SELECT phone, email, phone_verified_at, email_verified_at FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
         $account->execute([$userId]);
         $user = $account->fetch();
         $stmt = $pdo->prepare("SELECT id, channel, destination FROM password_reset_requests
             WHERE reset_token = ? AND user_id = ? AND status = 'verified' AND expires_at > NOW() LIMIT 1 FOR UPDATE");
         $stmt->execute([$tokenHash, $userId]);
         $request = $stmt->fetch();
-        if (!$user || !$request || $request['destination'] !== $user[$request['channel'] === 'sms' ? 'phone' : 'email']) {
+        $field = ($request['channel'] ?? '') === 'sms' ? 'phone' : 'email';
+        if (!$user || !$request || empty($user[$field . '_verified_at']) || $request['destination'] !== $user[$field]) {
             $pdo->rollBack();
             return $invalid;
         }

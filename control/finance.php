@@ -9,6 +9,8 @@ define('VENUX_CORE', true);
 $pageTitle = 'میز مالی و تراکنش‌ها (Financial Desk)';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/wallet_adjustment.php';
+require_once __DIR__ . '/../includes/display.php';
+require_once __DIR__ . '/data_status.php';
 
 // بررسی دسترسی مشاهده امور مالی
 requireAdminPermission('finance.view');
@@ -50,19 +52,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageFinance) {
     }
 }
 
-require_once __DIR__ . '/layout_header.php';
 
 // -------------------------------------------------------------
 // آمار مالی و مبالغ در گردش (محاسبه به تومان)
 // -------------------------------------------------------------
-$totalCirculating = (int)$pdo->query("SELECT COALESCE(SUM(balance_irr), 0) FROM wallets")->fetchColumn();
-$totalDeposits = (int)$pdo->query("SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE amount > 0")->fetchColumn();
-$totalPurchases = (int)$pdo->query("SELECT COALESCE(ABS(SUM(amount)), 0) FROM wallet_transactions WHERE amount < 0 AND type IN ('service_purchase', 'market_purchase')")->fetchColumn();
-$totalTxCount = (int)$pdo->query("SELECT COUNT(*) FROM wallet_transactions")->fetchColumn();
-
-$totalCirculatingToman = (int)($totalCirculating / 10);
-$totalDepositsToman = (int)($totalDeposits / 10);
-$totalPurchasesToman = (int)($totalPurchases / 10);
+$totals = readControlData('finance-totals', static function () use ($pdo): array {
+    $walletTotal = $pdo->query('SELECT COALESCE(SUM(balance_irr), 0) FROM wallets')->fetchColumn();
+    $orders = $pdo->query("SELECT COALESCE(SUM(i.amount_irr), 0)
+        FROM invoices i JOIN invoice_integrations m ON m.invoice_id = i.id
+        WHERE i.status = 'paid' AND m.payment_kind = 'order'")->fetchColumn();
+    $ledger = $pdo->query("SELECT COUNT(*) AS entries,
+        COALESCE(SUM(CASE WHEN type = 'gateway_deposit' THEN amount ELSE 0 END), 0) AS deposits,
+        COALESCE(SUM(CASE WHEN amount < 0 AND type IN ('service_purchase','market_purchase') THEN -amount ELSE 0 END), 0) AS purchases,
+        COALESCE(SUM(CASE WHEN type = 'admin_adjustment' THEN amount ELSE 0 END), 0) AS adjustments
+        FROM wallet_transactions")->fetch();
+    return $ledger + ['balance' => $walletTotal, 'orders' => $orders];
+});
+$totalCirculatingToman = isset($totals['balance']) ? intdiv((int)$totals['balance'], 10) : null;
+$totalDepositsToman = isset($totals['deposits']) ? intdiv((int)$totals['deposits'], 10) : null;
+$totalPurchasesToman = isset($totals['purchases']) ? intdiv((int)$totals['purchases'], 10) : null;
+$totalTxCount = isset($totals['entries']) ? (int)$totals['entries'] : null;
 
 // -------------------------------------------------------------
 // فیلترها و جستجو در دفترکل تراکنش‌ها
@@ -70,7 +79,9 @@ $totalPurchasesToman = (int)($totalPurchases / 10);
 $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $filterType = is_string($_GET['type'] ?? null) ? $_GET['type'] : 'all';
 $filterSource = is_string($_GET['source'] ?? null) ? $_GET['source'] : 'all';
-$filterQuery = http_build_query(['type' => $filterType, 'source' => $filterSource, 'q' => $search]);
+$from = coreDateFilter($_GET['from'] ?? null);
+$through = coreDateFilter($_GET['through'] ?? null);
+$filterQuery = http_build_query(['type' => $filterType, 'source' => $filterSource, 'q' => $search, 'from' => $from, 'through' => $through]);
 $page = max(1, filter_var($_GET['p'] ?? null, FILTER_VALIDATE_INT) ?: 1);
 $perPage = 20;
 
@@ -93,7 +104,39 @@ if ($filterSource !== 'all') {
     $params[] = $filterSource;
 }
 
+if ($from !== '') {
+    $whereClauses[] = 't.created_at >= ?';
+    $params[] = $from;
+}
+if ($through !== '') {
+    $whereClauses[] = 't.created_at < DATE_ADD(?, INTERVAL 1 DAY)';
+    $params[] = $through;
+}
 $whereSql = implode(" AND ", $whereClauses);
+
+if (($_GET['export'] ?? '') === 'csv') {
+    $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+    $export = $pdo->prepare("SELECT t.created_at, u.username, t.type, t.service_source, t.reference_id, t.amount, t.balance_after
+        FROM wallet_transactions t JOIN wallets w ON t.wallet_id = w.id JOIN users u ON w.user_id = u.id
+        WHERE {$whereSql} ORDER BY t.id DESC");
+    $export->execute($params);
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="venux-wallet-ledger.csv"');
+    header('Cache-Control: no-store');
+    $output = fopen('php://output', 'wb');
+    fwrite($output, "\xEF\xBB\xBF");
+    fputcsv($output, ['date', 'username', 'type', 'source', 'reference', 'amount_irr', 'balance_after_irr'], ',', '"', '');
+    while ($row = $export->fetch(PDO::FETCH_NUM)) {
+        foreach ([1, 2, 3, 4] as $i) {
+            if (preg_match('/^[\x00-\x20]*[=+@-]/', (string)$row[$i])) {
+                $row[$i] = "'" . $row[$i];
+            }
+        }
+        fputcsv($output, $row, ',', '"', '');
+    }
+    fclose($output);
+    exit;
+}
 
 $countStmt = $pdo->prepare("
     SELECT COUNT(*) 
@@ -130,6 +173,7 @@ if ($preselectedUserId > 0) {
     $preselectedUser = $lookup->fetch() ?: null;
 }
 $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
+require_once __DIR__ . '/layout_header.php';
 ?>
 
 <!-- هدر میز مالی -->
@@ -166,14 +210,14 @@ $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
 
             <div class="my-2">
                 <span class="text-2xl sm:text-3xl font-black tracking-tight text-white font-mono block">
-                    <?= number_format($totalCirculatingToman); ?>
+                    <?= controlMetric($totalCirculatingToman, 'finance-totals'); ?>
                 </span>
                 <span class="text-[11px] text-slate-400 mt-0.5 block">مانده کل کیف پول‌های کاربران هسته</span>
             </div>
         </div>
 
         <div class="pt-3 border-t border-slate-700/60 flex items-center justify-between text-xs text-slate-400 font-mono">
-            <span>تراکنش‌ها: <?= number_format($totalTxCount); ?></span>
+            <span>تراکنش‌ها: <?= controlMetric($totalTxCount, 'finance-totals'); ?></span>
             <span class="text-emerald-400 font-bold">100% Balanced</span>
         </div>
     </div>
@@ -181,17 +225,17 @@ $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
     <!-- کارت ۲: کل واریز و شارژها -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع شارژ و واریزی‌ها</span>
+            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع شارژ از درگاه</span>
             <span class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 11l5-5m0 0l5 5m-5-5v12"></path></svg>
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-emerald-600 font-mono"><?= number_format($totalDepositsToman); ?></span>
+            <span class="text-2xl font-black text-emerald-600 font-mono"><?= controlMetric($totalDepositsToman, 'finance-totals'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان واریزی‌های معتبر</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-            شارژ مستقیم و درگاه بانکی
+            واریز ثبت‌شده در دفترکل
         </div>
     </div>
 
@@ -204,7 +248,7 @@ $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($totalPurchasesToman); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($totalPurchasesToman, 'finance-totals'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان خرید از موجودی کیف پول</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
@@ -221,7 +265,7 @@ $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
             </span>
         </div>
         <div class="my-2">
-            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= number_format($totalTxCount); ?></span>
+            <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($totalTxCount, 'finance-totals'); ?></span>
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">سند مالی ثبت‌شده</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-emerald-600 font-bold">
@@ -233,7 +277,12 @@ $preselectedUserId = $preselectedUser ? $preselectedUserId : 0;
 
 <!-- نوار فیلتر و جستجوی تراکنش‌ها -->
 <div class="p-4 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm">
+    <p class="mb-3 text-sm">سفارش‌های درگاه با نوع ثبت‌شده: <?= isset($totals['orders']) ? coreToman((int)$totals['orders']) : 'در دسترس نیست' ?>
+        · خالص اصلاحات دستی: <?= isset($totals['adjustments']) ? coreToman((int)$totals['adjustments']) : 'در دسترس نیست' ?></p>
     <form method="GET" action="finance.php" class="flex flex-wrap items-center gap-3">
+        <label class="text-xs">از <input class="rounded border bg-transparent p-1" type="date" name="from" value="<?= $from ?>"></label>
+        <label class="text-xs">تا <input class="rounded border bg-transparent p-1" type="date" name="through" value="<?= $through ?>"></label>
+        <a class="rounded-xl border px-3 py-2 text-xs" href="?export=csv&amp;<?= htmlspecialchars($filterQuery, ENT_QUOTES, 'UTF-8') ?>">دریافت CSV همین فیلترها</a>
         <div class="relative flex-1 min-w-[260px]">
             <input 
                 type="text" 

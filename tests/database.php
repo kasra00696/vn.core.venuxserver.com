@@ -9,6 +9,9 @@ require_once __DIR__ . '/../core/ModuleManager.php';
 require_once __DIR__ . '/../includes/schema_migrations.php';
 require_once __DIR__ . '/../includes/wallet_adjustment.php';
 require_once __DIR__ . '/../includes/invoice_creation.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../modules/password_reset/service.php';
+require_once __DIR__ . '/../modules/sms_kavenegar/service.php';
 
 function expect(bool $condition, string $message): void
 {
@@ -48,13 +51,48 @@ foreach (array_slice(coreSchemaFiles(), 0, 3) as $path) {
 }
 $upgrade->exec("INSERT INTO users (uuid, username, password_hash, display_name) VALUES (UUID(), 'legacy', 'fixture', 'Legacy')");
 $upgrade->exec("INSERT INTO wallets (user_id, balance_irr) VALUES (1, 12345)");
+$legacyToken = str_repeat('a', 64);
+$upgrade->prepare("INSERT INTO user_tokens (user_id, token, token_type, expires_at) VALUES (1, ?, 'bearer', DATE_ADD(NOW(), INTERVAL 1 DAY))")
+    ->execute([$legacyToken]);
 applyCoreMigrations($upgrade);
+expect(activeCoreUserId($upgrade, $legacyToken) === 1, 'Existing token stopped working after migration.');
+expect($upgrade->query('SELECT token FROM user_tokens')->fetchColumn() === coreTokenDigest($legacyToken), 'Legacy token was left in plaintext.');
 expect(corePendingMigrations($upgrade) === [], 'Legacy schema did not migrate.');
 expect((int)$upgrade->query('SELECT balance_irr FROM wallets WHERE user_id = 1')->fetchColumn() === 12345, 'Upgrade changed the legacy wallet.');
 
 $input = ['username' => 'person', 'display_name' => 'Person', 'email' => 'person@example.test', 'password' => 'Test-passphrase-9!'];
 $registered = attemptClientRegister($fresh, $input, issueToken: false);
 expect($registered['success'] && (int)$registered['user']['id'] === 1, 'Could not register the test user.');
+expect(corePhone('+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹') === '09123456789', 'Iranian phone digits did not normalize.');
+expect(coreTotpSetupKey('foobar') === 'MZXW6YTBOI', 'Authenticator key encoding differs from Base32.');
+expect(reserveCoreAttempt($fresh, 'test', 'same', 1, 600), 'First rate limit reservation failed.');
+expect(!reserveCoreAttempt($fresh, 'test', 'same', 1, 600), 'Repeated reservation exceeded the rate limit.');
+$login = attemptClientLogin($fresh, $input['username'], $input['password']);
+expect($login['success'] && activeCoreUserId($fresh, $login['token_data']['token']) === 1, 'Could not authenticate with a hashed token.');
+expect($fresh->query('SELECT token FROM user_tokens')->fetchColumn() === coreTokenDigest($login['token_data']['token']), 'New API token was stored in plaintext.');
+
+putenv('VENUX_OTP_SECRET=local-core-database-test-secret');
+$deliveryCode = '';
+CoreExternalTransport::useTestAdapters(null, static function (string $recipient, string $subject, string $body) use (&$deliveryCode): array {
+    expect($recipient === 'person@example.test', 'Recovery was not sent to the verified address.');
+    preg_match('/[0-9]{6}/', $body, $matches);
+    $deliveryCode = $matches[0];
+    return ['success' => true];
+});
+$unknown = initiatePasswordReset($fresh, 'unknown', 'email', '192.0.2.10');
+$unverified = initiatePasswordReset($fresh, $input['email'], 'email', '192.0.2.10');
+expect($unknown['success'] && $unverified['success'] && $deliveryCode === ''
+    && $unknown['masked_destination'] === $unverified['masked_destination'], 'Recovery revealed or contacted an unverified account.');
+$fresh->exec('UPDATE users SET email_verified_at = NOW() WHERE id = 1');
+$recovery = initiatePasswordReset($fresh, $input['email'], 'email', '192.0.2.10');
+$lookup = $fresh->prepare('SELECT request_id FROM core_recovery_challenges WHERE public_id = ?');
+$lookup->execute([$recovery['request_id']]);
+$internalRequest = (int)$lookup->fetchColumn();
+expect($deliveryCode !== '' && $internalRequest > 0 && $internalRequest !== $recovery['request_id'], 'Recovery ID was not opaque.');
+$verified = verifyPasswordResetOtp($fresh, $internalRequest, $deliveryCode);
+expect($verified['success'], 'A valid code to a verified contact was rejected.');
+expect(completePasswordReset($fresh, $verified['reset_token'], 'Test-new-passphrase1!')['success'], 'Password reset failed.');
+expect(activeCoreUserId($fresh, $login['token_data']['token']) === null, 'Password reset kept the old token active.');
 
 // Hold the wallet so both workers overlap before either posts to the ledger.
 $key = bin2hex(random_bytes(16));
@@ -113,4 +151,30 @@ expect(verifyInvoicePayment($fresh, $invoice)['status'] === 'paid', 'Repeated se
 expect((int)$fresh->query("SELECT COUNT(*) FROM wallet_transactions WHERE type = 'gateway_deposit'")->fetchColumn() === 1, 'Repeated settlement credited the ledger twice.');
 expect((int)$fresh->query('SELECT balance_irr FROM wallets WHERE user_id = 1')->fetchColumn() === 510000, 'Incorrect balance after settlement.');
 
-echo "Fresh and legacy schemas, concurrent adjustments, and invoice issuance and settlement passed.\n";
+expect((int)$fresh->query('SELECT COUNT(*) FROM invoice_notification_jobs')->fetchColumn() === 1, 'Settlement did not queue exactly one notification.');
+expect((int)$fresh->query("SELECT COUNT(*) FROM invoice_events WHERE event = 'settled'")->fetchColumn() === 1, 'Settlement did not leave exactly one event.');
+
+$failedRequests = 0;
+CoreExternalTransport::useTestAdapters(static function (string $url, array $options) use (&$failedRequests): array {
+    expect(str_ends_with($url, 'request.json'), 'Unexpected operation during issuance retry.');
+    return ++$failedRequests === 1 ? [false, 'fixture offline', 0]
+        : ['{"data":{"code":100,"authority":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}', '', 200];
+});
+[$failure] = issueInvoice($fresh, CORE_WALLET_CLIENT, 1, 500000, 'Retry test', '', '', 'invoice-retry', 'wallet_topup');
+expect($failure === 502, 'Simulated outage did not return 502.');
+$draft = $fresh->query("SELECT invoice_num FROM invoices WHERE authority IS NULL AND description = 'Retry test'")->fetchColumn();
+[$recoveredStatus, $recovered] = issueInvoice($fresh, CORE_WALLET_CLIENT, 1, 500000, 'Retry test', '', '', 'invoice-retry', 'wallet_topup');
+expect($recoveredStatus === 200 && $recovered['invoice_num'] === $draft && $failedRequests === 2, 'Retry did not resume the saved issuance request.');
+
+$fresh->exec("INSERT INTO system_settings (setting_key, setting_value) VALUES ('kavenegar_api_key', 'test-api-key')
+    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+$fresh->exec("INSERT INTO sms_logs (receptor, message, kavenegar_message_id, status)
+    VALUES ('09120000000', 'Test', '123456789', 'sent')");
+CoreExternalTransport::useTestAdapters(static function (string $url, array $options): array {
+    expect(str_contains($url, '/sms/status.json?messageid=123456789'), 'Unexpected delivery request.');
+    return ['{"return":{"status":200},"entries":[{"messageid":123456789,"status":10}]}', '', 200];
+});
+refreshKavenegarDelivery($fresh);
+expect($fresh->query("SELECT status FROM sms_logs WHERE kavenegar_message_id = '123456789'")->fetchColumn() === 'delivered',
+    'Delivery history did not use the reported status.');
+echo "Schema, authentication, recovery, concurrent adjustments, invoice retry and settlement, and SMS delivery passed.\n";

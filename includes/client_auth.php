@@ -12,34 +12,14 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/integrations.php';
 require_once __DIR__ . '/sso.php';
 require_once __DIR__ . '/browser_sessions.php';
+require_once __DIR__ . '/auth_limits.php';
 
 /**
  * استخراج دقیق و جامع تمام اطلاعات کلاینت، مرورگر، سیستم‌عامل و دیوایس کاربر
  */
 function getClientDetailedMetadata(): array
 {
-    // ۱. استخراج امن آی‌پی با جلوگیری از IP Spoofing
-    $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-    $trustedProxies = ['127.0.0.1', '::1'];
-    $isFromProxy = in_array($remoteAddr, $trustedProxies, true) || 
-                   (!empty($_SERVER['HTTP_CF_RAY']) && !empty($_SERVER['HTTP_CF_CONNECTING_IP']));
-
-    $ip = $remoteAddr;
-    if ($isFromProxy) {
-        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP']) && filter_var($_SERVER['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP)) {
-            $ip = trim($_SERVER['HTTP_CF_CONNECTING_IP']);
-        } elseif (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            $parts = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-            $cand = trim($parts[0]);
-            if (filter_var($cand, FILTER_VALIDATE_IP)) {
-                $ip = $cand;
-            }
-        }
-    }
-    if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-        $ip = '127.0.0.1';
-    }
-
+    $ip = coreClientIp();
     $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown User-Agent';
 
     // ۲. شناسایی سیستم‌عامل (OS)
@@ -137,7 +117,7 @@ function generateUserCoreToken(PDO $pdo, int $userId, int $daysValid = 30): arra
         INSERT INTO user_tokens (user_id, token, token_type, expires_at, created_ip, created_at)
         VALUES (?, ?, 'bearer', ?, ?, NOW())
     ");
-    $stmt->execute([$userId, $token, $expiresAt, $meta['ip']]);
+    $stmt->execute([$userId, coreTokenDigest($token), $expiresAt, $meta['ip']]);
 
     // ثبت لاگ صدور توکن
     logUserActivity($pdo, $userId, 'token_issued', 'success', "توکن احراز هویت با اعتبار {$daysValid} روزه صادر گردید.");
@@ -172,6 +152,11 @@ function invalidateCorePasswordResets(PDO $pdo, int $userId): void
         WHERE user_id = ? AND status IN ('pending', 'verified')")->execute([$userId]);
 }
 
+function coreTokenDigest(string $token): string
+{
+    return 'sha256:' . hash('sha256', $token);
+}
+
 function activeCoreUserId(PDO $pdo, string $token): ?int
 {
     if (!preg_match('/^[a-f0-9]{64}$/iD', $token)) {
@@ -179,15 +164,16 @@ function activeCoreUserId(PDO $pdo, string $token): ?int
     }
     $stmt = $pdo->prepare("SELECT u.id FROM user_tokens t JOIN users u ON u.id = t.user_id
         WHERE t.token = ? AND t.expires_at > NOW() AND u.status = 'active' LIMIT 1");
-    $stmt->execute([$token]);
+    $stmt->execute([coreTokenDigest($token)]);
     $id = $stmt->fetchColumn();
     return $id === false ? null : (int)$id;
 }
 
 function findUserByLoginIdentifier(PDO $pdo, string $identifier): ?array
 {
-    $stmt = $pdo->prepare('SELECT * FROM users WHERE username = ? OR phone = ? OR email = ? LIMIT 2');
-    $stmt->execute([$identifier, $identifier, $identifier]);
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE username = ? OR phone IN (?, ?) OR email = ? LIMIT 2');
+    $phone = corePhone($identifier);
+    $stmt->execute([$identifier, $identifier, preg_match('/^09[0-9]{9}$/D', $phone) ? $phone : $identifier, $identifier]);
     $users = $stmt->fetchAll();
     return count($users) === 1 ? $users[0] : null;
 }
@@ -199,67 +185,47 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
         return ['success' => false, 'message' => 'نام کاربری/شماره/ایمیل و رمز عبور الزامی است.'];
     }
 
-    $meta = getClientDetailedMetadata();
-    $ip = $meta['ip'];
-
-    // کنترل محدودیت تلاش‌های ناموفق لاگین (Brute Force Protection: حداکثر ۵ تلاش در ۱۰ دقیقه)
-    try {
-        $failedStmt = $pdo->prepare("
-            SELECT COUNT(*) FROM user_activity_logs 
-            WHERE action = 'login' AND status = 'failed' 
-            AND ip_address = ? 
-            AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
-        ");
-        $failedStmt->execute([$ip]);
-        $failedCount = (int)$failedStmt->fetchColumn();
-        if ($failedCount >= 5) {
-            return [
-                'success' => false,
-                'message' => 'تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ۱۰ دقیقه دیگر مجدداً تلاش نمایید.'
-            ];
-        }
-    } catch (Throwable $e) {}
-
+    $ip = getClientDetailedMetadata()['ip'];
+    $failure = ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است یا ورود موقتاً محدود شده است.'];
     $user = findUserByLoginIdentifier($pdo, $identifier);
+    $identity = $user ? (string)$user['id'] : mb_strtolower($identifier);
+    if (!reserveCoreAttempt($pdo, 'client-ip', $ip, 40, 600)
+        || !reserveCoreAttempt($pdo, 'client-login', $identity, 8, 600)) {
+        return $failure;
+    }
 
-    if (!$user) {
-        // ثبت لاگ تلاش ناموفق
-        try {
-            $stmtLog = $pdo->prepare("
-                INSERT INTO user_activity_logs (user_id, action, ip_address, user_agent, os, browser, device_type, status, details, created_at)
-                VALUES (0, 'login', ?, ?, ?, ?, ?, 'failed', ?, NOW())
-            ");
-            $stmtLog->execute([$meta['ip'], $meta['user_agent'], $meta['os'], $meta['browser'], $meta['device_type'], "تلاش ناموفق با شناسه ناموجود: {$identifier}"]);
-        } catch (Throwable $e) {}
-        return ['success' => false, 'message' => 'کاربری با این مشخصات یافت نشد.'];
+    $hash = $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
+    $valid = password_verify($password, $hash);
+    if (!$user || !$valid || $user['status'] !== 'active') {
+        if ($user) {
+            logUserActivity($pdo, (int)$user['id'], 'login', 'failed', 'اطلاعات ورود پذیرفته نشد.');
+        }
+        return $failure;
     }
 
     $userId = (int)$user['id'];
-
-    if ($user['status'] !== 'active') {
-        logUserActivity($pdo, $userId, 'login', 'failed', 'تلاش ناموفق برای ورود به حساب مسدودشده');
-        return ['success' => false, 'message' => 'حساب کاربری شما مسدود یا معلق شده است.'];
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) {
+        $pdo->beginTransaction();
     }
-
-    if (!password_verify($password, $user['password_hash'])) {
-        logUserActivity($pdo, $userId, 'login', 'failed', 'رمز عبور وارد شده نادرست بود.');
-        return ['success' => false, 'message' => 'رمز عبور وارد شده نادرست است.'];
-    }
-
-    if ($pdo->inTransaction()) {
+    try {
         $account = $pdo->prepare("SELECT password_hash FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
         $account->execute([$userId]);
         $currentHash = $account->fetchColumn();
-        if ($currentHash === false || !hash_equals($user['password_hash'], $currentHash)) {
-            return ['success' => false, 'message' => 'اطلاعات ورود تغییر کرده است. لطفاً دوباره وارد شوید.'];
+        if ($currentHash === false || !hash_equals($hash, $currentHash)) {
+            return $failure;
+        }
+        clearCoreAttempts($pdo, 'client-login', $identity);
+        logUserActivity($pdo, $userId, 'login', 'success', 'ورود موفقیت‌آمیز به سامانه یکپارچه ونوکس');
+        $tokenData = $issueToken ? generateUserCoreToken($pdo, $userId) : null;
+        if ($ownsTransaction) {
+            $pdo->commit();
+        }
+    } finally {
+        if ($ownsTransaction && $pdo->inTransaction()) {
+            $pdo->rollBack();
         }
     }
-
-    // لاگین موفق: ثبت لاگ با متادیتا
-    logUserActivity($pdo, $userId, 'login', 'success', 'ورود موفقیت‌آمیز به سامانه یکپارچه ونوکس');
-
-    // صدور توکن Core
-    $tokenData = $issueToken ? generateUserCoreToken($pdo, $userId) : null;
 
     return [
         'success'    => true,
@@ -289,7 +255,7 @@ function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?
     }
     $username    = trim($data['username'] ?? '');
     $password    = $data['password'] ?? '';
-    $phone       = trim($data['phone'] ?? '') ?: null;
+    $phone       = corePhone($data['phone'] ?? '') ?: null;
     $email       = trim($data['email'] ?? '') ?: null;
     $displayName = trim($data['display_name'] ?? '') ?: $username;
 
@@ -304,7 +270,7 @@ function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?
     if (empty($phone) && empty($email)) {
         return ['success' => false, 'message' => 'حداقل وارد کردن شماره موبایل یا آدرس ایمیل الزامی است.'];
     }
-    if (mb_strlen($username) > 50 || mb_strlen($displayName) > 100 || mb_strlen($phone ?? '') > 20
+    if (mb_strlen($username) > 50 || mb_strlen($displayName) > 100 || ($phone !== null && !preg_match('/^09[0-9]{9}$/D', $phone))
         || ($email !== null && (strlen($email) > 191 || !filter_var($email, FILTER_VALIDATE_EMAIL)))) {
         return ['success' => false, 'message' => 'طول یا فرمت اطلاعات ثبت‌نام نامعتبر است.'];
     }

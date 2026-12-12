@@ -16,7 +16,7 @@ require_once __DIR__ . '/includes/sso.php';
 $ssoQuery = ssoBrowserQuery($redirectUri, $ssoState, $ssoChallenge);
 require_once __DIR__ . '/includes/wallet_continuation.php';
 $continueToWallet = walletContinuationRequested($redirectUri);
-$accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
+$accountQuery = $continueToWallet ? walletContinuationQuery() : $ssoQuery;
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 

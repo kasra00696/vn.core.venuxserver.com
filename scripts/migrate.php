@@ -27,7 +27,8 @@ try {
     if ($command === 'apply') {
         applyCoreMigrations($pdo);
     }
-    $pending = corePendingMigrations($pdo);
+    $allowNewer = $command === 'check' && getenv('VENUX_CORE_ALLOW_NEWER_SCHEMA') === '1';
+    $pending = corePendingMigrations($pdo, $allowNewer);
     if ($pending) {
         fwrite(STDERR, 'Pending schema migrations: ' . implode(', ', array_keys($pending)) . PHP_EOL);
         exit(1);

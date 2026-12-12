@@ -35,7 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $submittedUsername = trim($_POST['username']);
         $submittedPassword = $_POST['password'];
 
-        $loginResult = attemptAdminLogin($submittedUsername, $submittedPassword);
+        $otp = is_string($_POST['otp'] ?? null) ? $_POST['otp'] : '';
+        $loginResult = attemptAdminLogin($submittedUsername, $submittedPassword, $otp);
 
         if ($loginResult['success']) {
             header('Location: control/');
@@ -210,6 +211,11 @@ if (!function_exists('getVenuxThemeToggleSvg')) {
                 </div>
 
                 <!-- دکمه ورود -->
+                <div>
+                    <label class="block text-xs font-bold mb-2" for="admin-otp">کد یک‌بارمصرف (در صورت فعال بودن)</label>
+                    <input class="w-full p-3 rounded-xl border border-slate-400 bg-transparent" type="text" name="otp" id="admin-otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6" dir="ltr">
+                </div>
+
                 <button type="submit" id="submitBtn" class="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 active:scale-95 transition">
                     <span>ورود به کنترل پنل</span>
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>

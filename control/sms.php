@@ -11,11 +11,11 @@ $currentPage = 'sms.php';
 
 require_once __DIR__ . '/../includes/auth.php';
 requireAdminPermission('sms.view');
-require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/data_status.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
 if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')) {
+    require_once __DIR__ . '/layout_header.php';
     echo '<div class="flex items-center justify-between p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-600 text-xs font-bold shadow-sm">
         <div>ماژول وب‌سرویس پیامک کاوه‌نگار (sms_kavenegar) در حال حاضر غیرفعال است. جهت فعال‌سازی، لطفاً این ماژول را در مدیریت ماژول‌ها روشن فرمایید.</div>
         <a href="modules.php" class="px-3 py-1.5 rounded-xl bg-amber-500 text-white font-bold hover:opacity-90">مدیریت ماژول‌ها ←</a>
@@ -31,12 +31,17 @@ if (!isset($pdo) || !$pdo) {
 }
 
 $canManageSms = hasAdminPermission('sms.send');
-$successMsg = '';
-$errorMsg   = '';
-$testResult = null;
+$flash = $_SESSION['control_sms_flash'] ?? [];
+unset($_SESSION['control_sms_flash']);
+$successMsg = $flash['success'] ?? '';
+$errorMsg = $flash['error'] ?? '';
+$testResult = $flash['test'] ?? null;
+$requestKey = bin2hex(random_bytes(16));
 
 // پردازش فرم‌های پیامک
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $successMsg = $errorMsg = '';
+    $testResult = null;
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         $errorMsg = 'خطای امنیتی CSRF: توکن امنیتی نامعتبر یا منقضی شده است. لطفاً صفحه را تازه‌سازی نمایید.';
     } elseif (isset($_POST['save_settings']) && $canManageSms) {
@@ -60,7 +65,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $errorMsg = 'ذخیره تنظیمات وب‌سرویس پیامک انجام نشد.';
         }
-    } elseif (isset($_POST['test_sms']) && $canManageSms) {
+    } elseif ($canManageSms && (isset($_POST['test_sms']) || isset($_POST['send_manual_sms']))) {
+        $key = $_POST['sms_request_key'] ?? '';
+        if (!is_string($key) || !preg_match('/^[a-f0-9]{32}$/D', $key)) {
+            $errorMsg = 'فرم ارسال منقضی شده است. دوباره فرم را باز کنید.';
+        } else {
+            $admin = getCurrentAdmin();
+            $kind = isset($_POST['test_sms']) ? 'test' : 'manual';
+            $claim = $pdo->prepare('INSERT IGNORE INTO control_sms_requests (request_key) VALUES (?)');
+            $claim->execute([hash('sha256', $admin['id'] . ':' . $kind . ':' . $key)]);
+            if ($claim->rowCount() !== 1) {
+                $errorMsg = 'این درخواست قبلاً ثبت شده است. وضعیت را در تاریخچه بررسی کنید.';
+            }
+        }
+    }
+    if ($errorMsg === '' && isset($_POST['test_sms']) && $canManageSms) {
         $testReceptor = trim($_POST['test_receptor'] ?? '');
         $testText     = trim($_POST['test_text'] ?? 'تست ارتباط موفقیت‌آمیز هسته ونوکس با وب‌سرویس پیامک کاوه‌نگار');
 
@@ -73,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $res = sendKavenegarSms($pdo, $testReceptor, $testText, null, null);
             $testResult = $res;
         }
-    } elseif (isset($_POST['send_manual_sms']) && $canManageSms) {
+    } elseif ($errorMsg === '' && isset($_POST['send_manual_sms']) && $canManageSms) {
         $targetMode = $_POST['send_mode'] ?? 'simple';
         $receptor = is_string($_POST['manual_receptor'] ?? null) ? trim($_POST['manual_receptor']) : '';
         $userIdVal = filter_var($_POST['manual_user_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
@@ -100,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $sendRes = sendKavenegarLookup($pdo, $receptor, $tpl, $tok1, $tok2, $tok3, $userIdVal);
                 if ($sendRes['success']) {
-                    $successMsg = "پیامک الگو با موفقیت ارسال شد (شناسه پیامک: {$sendRes['message_id']}).";
+                    $successMsg = "پیامک الگو برای ارسال پذیرفته شد (شناسه پیامک: {$sendRes['message_id']}).";
                 } else {
                     $errorMsg = $sendRes['message'];
                 }
@@ -114,15 +133,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $sendRes = sendKavenegarSms($pdo, $receptor, $msgContent, $customLine, $userIdVal);
                 if ($sendRes['success']) {
-                    $successMsg = "پیامک متنی با موفقیت ارسال شد (شناسه پیامک: {$sendRes['message_id']}).";
+                    $successMsg = "پیامک متنی برای ارسال پذیرفته شد (شناسه پیامک: {$sendRes['message_id']}).";
                 } else {
                     $errorMsg = $sendRes['message'];
                 }
             }
         }
     }
+    $_SESSION['control_sms_flash'] = ['success' => $successMsg, 'error' => $errorMsg, 'test' => $testResult];
+    header('Location: sms.php', true, 303);
+    exit;
 }
 
+require_once __DIR__ . '/layout_header.php';
 $apiKey       = getSystemSetting($pdo, 'kavenegar_api_key', '');
 $senderLine   = getSystemSetting($pdo, 'kavenegar_sender', '');
 $isSmsEnabled = (getSystemSetting($pdo, 'kavenegar_status', '1') === '1');
@@ -145,7 +168,9 @@ $perPage      = 20;
 $whereClauses = [];
 $params = [];
 
-if (!empty($filterStatus)) {
+if ($filterStatus === 'failed') {
+    $whereClauses[] = "s.status IN ('failed', 'undelivered')";
+} elseif (!empty($filterStatus)) {
     $whereClauses[] = "s.status = ?";
     $params[] = $filterStatus;
 }
@@ -196,7 +221,7 @@ $listSource = $totalRecords === null ? 'sms-count' : 'sms-list';
 $stats = readControlData('sms-stats', static function () use ($pdo) {
     $stats['total']     = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs")->fetchColumn();
     $stats['sent']      = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('sent', 'delivered')")->fetchColumn();
-    $stats['failed']    = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status = 'failed'")->fetchColumn();
+    $stats['failed']    = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('failed', 'undelivered')")->fetchColumn();
     $stats['delivered'] = (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status = 'delivered'")->fetchColumn();
     return $stats;
 });
@@ -338,6 +363,7 @@ if ($canManageSms && $targetUserId > 0) {
 
         <form method="POST" class="space-y-3 text-xs">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="sms_request_key" value="<?= $requestKey ?>">
             <input type="hidden" name="save_settings" value="1">
 
             <div>
@@ -414,6 +440,7 @@ if ($canManageSms && $targetUserId > 0) {
             </div>
             <form method="POST" class="space-y-3 text-xs">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="sms_request_key" value="<?= $requestKey ?>">
                 <input type="hidden" name="test_sms" value="1">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -438,6 +465,7 @@ if ($canManageSms && $targetUserId > 0) {
             </div>
             <form method="POST" class="space-y-3 text-xs" id="manualSmsForm">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="sms_request_key" value="<?= $requestKey ?>">
                 <input type="hidden" name="send_manual_sms" value="1">
                 <input type="hidden" name="manual_user_id" id="manualSmsUserId" value="<?= (int)($prefillRecipient['id'] ?? 0) ?: '' ?>">
 
@@ -563,8 +591,12 @@ if ($canManageSms && $targetUserId > 0) {
                             </td>
 
                             <td data-column="وضعیت" class="py-3 text-center align-middle">
-                                <?php if ($log['status'] === 'sent' || $log['status'] === 'delivered'): ?>
+                                <?php if ($log['status'] === 'delivered'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">ارسال‌شده</span>
+                                <?php elseif ($log['status'] === 'sent'): ?>
+                                    <span>پذیرفته‌شده برای ارسال</span>
+                                <?php elseif ($log['status'] === 'undelivered'): ?>
+                                    <span>تحویل نشد</span>
                                 <?php elseif ($log['status'] === 'failed'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/10 text-red-500 inline-flex items-center justify-center">ناموفق</span>
                                 <?php else: ?>

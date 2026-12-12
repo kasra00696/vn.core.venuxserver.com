@@ -92,6 +92,13 @@ try {
         apiError(404, 'فاکتور یافت نشد.');
     }
 
+    if ($action === 'verify' && $_SERVER['REQUEST_METHOD'] === 'POST'
+        && $client && $client['id'] === $invoice['client_id'] && !empty($invoice['authority'])) {
+        $invoice = verifyInvoicePayment($pdo, $invoice) ?? findInvoice($pdo, $invoice['invoice_num']) ?? $invoice;
+    }
+    $events = $pdo->prepare("SELECT event FROM invoice_events WHERE invoice_id = ?
+        AND event IN ('gateway_unavailable', 'not_confirmed', 'gateway_review', 'settled') ORDER BY id DESC LIMIT 1");
+    $events->execute([$invoice['id']]);
     $status = invoiceStatus($invoice);
     apiResponse(200, [
         'success' => true,
@@ -103,6 +110,7 @@ try {
         'expires_at' => $invoice['expires_at'],
         'paid_at' => $invoice['paid_at'],
         'is_expired' => $status === 'expired',
+        'verification_status' => $events->fetchColumn() ?: null,
     ]);
 } catch (Throwable $e) {
     error_log('Invoice API: ' . $e->getMessage());

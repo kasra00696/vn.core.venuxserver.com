@@ -13,15 +13,12 @@ require_once __DIR__ . '/../includes/auth.php';
 requireAdminPermission('finance.view');
 require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/data_status.php';
+require_once __DIR__ . '/../includes/display.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
-if (!VenuxModuleManager::isModuleEnabled('payment_zarinpal')) {
-    echo '<div class="flex items-center justify-between p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-600 text-xs font-bold shadow-sm">
-        <div>ماژول درگاه پرداخت و فاکتورها (payment_zarinpal) در حال حاضر غیرفعال است. جهت دسترسی، این ماژول را در مدیریت ماژول‌ها روشن فرمایید.</div>
-        <a href="modules.php" class="px-3 py-1.5 rounded-xl bg-amber-500 text-white font-bold hover:opacity-90">مدیریت ماژول‌ها ←</a>
-    </div>';
-    require_once __DIR__ . '/layout_footer.php';
-    exit;
+$canStartPayment = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
+if (!$canStartPayment) {
+    echo '<p role="status" class="rounded-xl border border-amber-500 p-3">صدور و شروع پرداخت تازه غیرفعال است. فاکتورهای موجود همچنان قابل پیگیری هستند.</p>';
 }
 
 if (!isset($pdo) || !$pdo) {
@@ -37,11 +34,17 @@ $perPage      = 20;
 $whereClauses = [];
 $params = [];
 
-$statusFilter = in_array($statusFilter, ['pending', 'expired', 'paid', 'failed', 'canceled'], true) ? $statusFilter : '';
-if ($statusFilter === 'expired') {
-    $whereClauses[] = "(i.status = 'expired' OR (i.status = 'pending' AND i.expires_at <= NOW()))";
+$statusFilter = in_array($statusFilter, ['pending', 'expired', 'paid', 'failed', 'canceled', 'review'], true) ? $statusFilter : '';
+if ($statusFilter === 'review') {
+    $whereClauses[] = "i.status = 'pending' AND i.authority IS NOT NULL AND (
+        i.expires_at <= NOW() OR EXISTS (SELECT 1 FROM invoice_events e
+            WHERE e.invoice_id = i.id AND e.event IN ('gateway_unavailable','gateway_review','not_confirmed')))";
+} elseif ($statusFilter === 'expired') {
+    $whereClauses[] = "(i.status = 'expired' OR (i.status = 'pending' AND i.expires_at <= NOW() AND i.authority IS NOT NULL))";
 } elseif ($statusFilter === 'pending') {
-    $whereClauses[] = "i.status = 'pending' AND i.expires_at > NOW()";
+    $whereClauses[] = "i.status = 'pending' AND i.expires_at > NOW() AND i.authority IS NOT NULL";
+} elseif ($statusFilter === 'failed') {
+    $whereClauses[] = "(i.status = 'failed' OR (i.status = 'pending' AND i.authority IS NULL))";
 } elseif ($statusFilter !== '') {
     $whereClauses[] = "i.status = ?";
     $params[] = $statusFilter;
@@ -95,8 +98,8 @@ $listSource = $totalRecords === null ? 'invoice-count' : 'invoice-list';
 $stats = readControlData('invoice-stats', static function () use ($pdo) {
     $stats['total']   = (int)$pdo->query("SELECT COUNT(*) FROM invoices")->fetchColumn();
     $stats['paid']    = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'paid'")->fetchColumn();
-    $stats['pending'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'pending' AND expires_at > NOW()")->fetchColumn();
-    $stats['expired'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'expired' OR (status = 'pending' AND expires_at <= NOW())")->fetchColumn();
+    $stats['pending'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'pending' AND expires_at > NOW() AND authority IS NOT NULL")->fetchColumn();
+    $stats['expired'] = (int)$pdo->query("SELECT COUNT(*) FROM invoices WHERE status = 'expired' OR (status = 'pending' AND expires_at <= NOW() AND authority IS NOT NULL)")->fetchColumn();
     return $stats;
 });
 ?>
@@ -193,6 +196,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
             <a href="invoices.php<?= $search ? '?q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= empty($statusFilter) ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">همه</a>
             <a href="invoices.php?status=paid<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'paid' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">پرداخت‌شده</a>
             <a href="invoices.php?status=pending<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'pending' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">در انتظار</a>
+            <a href="invoices.php?status=review" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)]" <?= $statusFilter === 'review' ? 'aria-current="page"' : '' ?>>نیازمند بررسی</a>
             <a href="invoices.php?status=expired<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'expired' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">منقضی‌شده</a>
         </div>
 
@@ -252,7 +256,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                 <?php else: ?>
                     <?php foreach ($invoices as $inv): ?>
                         <?php 
-                            $isPending = ($inv['status'] === 'pending');
+                            $isPending = ($inv['status'] === 'pending' && !empty($inv['authority']));
                             $secsLeft  = (int)$inv['checkout_seconds'];
                             $isExpired = ($inv['status'] === 'expired' || ($isPending && $secsLeft <= 0));
                             $invToman  = (int)($inv['amount_irr'] / 10);
@@ -292,7 +296,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                                         در انتظار (<?= max(0, ceil($secsLeft / 60)); ?> دقیقه)
                                     </span>
                                 <?php else: ?>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/10 text-slate-500 inline-flex items-center justify-center"><?= htmlspecialchars($inv['status']); ?></span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/10 text-slate-500 inline-flex items-center justify-center"><?= $inv['status'] === 'canceled' ? 'لغوشده' : 'صدور یا پرداخت ناموفق' ?></span>
                                 <?php endif; ?>
                             </td>
 
@@ -306,14 +310,16 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                             </td>
 
                             <td data-column="مهلت ۱۰ دقیقه" data-detail class="py-3 text-center align-middle font-mono text-[10px] text-[var(--text-muted)]">
-                                <?= date('Y/m/d H:i', strtotime($inv['expires_at'])); ?>
+                                <?= htmlspecialchars(coreDisplayDate($inv['expires_at'])) ?>
                             </td>
 
                             <td data-column="عملیات" class="py-3 text-left align-middle">
                                 <a href="invoice_detail.php?invoice=<?= urlencode($inv['invoice_num']); ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-xs font-bold inline-flex">پرونده فاکتور</a>
+                                <?php if ($canStartPayment && $isPending && !$isExpired): ?>
                                 <a href="../pay.php?invoice=<?= urlencode($inv['invoice_num']); ?>" target="_blank" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-vivid)] text-xs font-bold inline-flex items-center justify-center">
                                     صفحه پرداخت ←
                                 </a>
+                                <?php endif; ?>
 
                                 <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>

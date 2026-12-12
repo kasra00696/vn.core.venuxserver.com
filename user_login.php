@@ -47,16 +47,17 @@ if ($method === 'POST' && $isJson) {
 if (!$isJson && $authUiEnabled) {
     require_once __DIR__ . '/includes/wallet_continuation.php';
     $continueToWallet = walletContinuationRequested($redirectUri);
-    $loginAction = 'user_login.php' . ($continueToWallet ? '?continue=wallet' : '');
-    $accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
+    $continueToAccount = $redirectUri === '' && ($_GET['continue'] ?? '') === 'account';
+    $loginAction = 'user_login.php' . ($continueToWallet ? walletContinuationQuery() : ($continueToAccount ? '?continue=account' : ''));
+    $accountQuery = $continueToWallet ? walletContinuationQuery() : $ssoQuery;
     try {
         if ($method === 'GET') {
             $resultData = resumeCoreBrowserSession($pdo, $redirectUri, $ssoClient, $ssoChallenge);
             if ($resultData !== null && $resultData['code'] !== null) {
                 integrationRedirect($redirectUri, ['code' => $resultData['code'], 'state' => $ssoState]);
             }
-            if ($continueToWallet && $resultData !== null) {
-                header('Location: ' . walletDestination(), true, 303);
+            if (($continueToWallet || $continueToAccount) && $resultData !== null) {
+                header('Location: ' . ($continueToWallet ? walletDestination() : '/account.php'), true, 303);
                 exit;
             }
         } elseif ($method === 'POST') {
@@ -86,7 +87,7 @@ if (!$isJson && $authUiEnabled) {
                     if ($code !== null) {
                         integrationRedirect($redirectUri, ['code' => $code, 'state' => $ssoState]);
                     }
-                    header('Location: ' . ($continueToWallet ? walletDestination() : 'user_login.php'), true, 303);
+                    header('Location: ' . ($continueToWallet ? walletDestination() : '/account.php'), true, 303);
                     exit;
                 }
             }

@@ -98,7 +98,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     </div>
                 <?php endif; ?>
 
-                <form method="POST" action="register.php<?= $continueToWallet ? '?continue=wallet' : '' ?>" class="space-y-4">
+                <form method="POST" action="register.php<?= $continueToWallet ? htmlspecialchars($accountQuery, ENT_QUOTES, 'UTF-8') : '' ?>" class="space-y-4">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <?php if (!empty($redirectUri)): ?>
                         <input type="hidden" name="redirect_uri" value="<?= htmlspecialchars($redirectUri, ENT_QUOTES, 'UTF-8'); ?>">

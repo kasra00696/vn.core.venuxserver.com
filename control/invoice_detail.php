@@ -13,6 +13,11 @@ $number = is_string($number) ? trim($number) : '';
 $message = '';
 $error = '';
 $invoice = null;
+$events = [];
+$eventNames = ['issued' => 'صدور فاکتور', 'issuance_started' => 'ثبت درخواست صدور', 'issuance_failed' => 'صدور درگاه انجام نشد', 'settled' => 'ثبت پرداخت در هسته', 'not_confirmed' => 'پرداخت تأیید نشد',
+    'gateway_unavailable' => 'پاسخ درگاه در دسترس نبود', 'gateway_review' => 'پاسخ درگاه نیازمند بررسی است',
+    'receipt_sms_accepted' => 'رسید برای ارسال پیامک پذیرفته شد', 'receipt_sms_skipped' => 'ارسال پیامک رسید انجام نشد',
+    'receipt_sms_failed' => 'ارسال پیامک پس از چند تلاش ناموفق بود'];
 
 try {
     $invoice = $number !== '' ? findInvoice($pdo, $number) : null;
@@ -31,6 +36,11 @@ try {
         } else {
             $error = 'درگاه هنوز پرداخت را تأیید نکرده است.';
         }
+    }
+    if ($invoice) {
+        $history = $pdo->prepare('SELECT event, detail, created_at FROM invoice_events WHERE invoice_id = ? ORDER BY id DESC LIMIT 50');
+        $history->execute([$invoice['id']]);
+        $events = $history->fetchAll();
     }
 } catch (Throwable $e) {
     $incident = bin2hex(random_bytes(8));
@@ -53,11 +63,24 @@ $statuses = ['pending' => 'در انتظار', 'expired' => 'مهلت شروع �
             <div><dt>شماره فاکتور</dt><dd dir="ltr"><?= $escape($invoice['invoice_num']) ?></dd></div>
             <div><dt>وضعیت</dt><dd><?= $escape($statuses[invoiceStatus($invoice)] ?? $invoice['status']) ?></dd></div>
             <div><dt>مبلغ</dt><dd><?= number_format((int)$invoice['amount_irr']) ?> ریال</dd></div>
+            <div><dt>شناسهٔ سفارش سرویس</dt><dd><bdi><?= $escape($invoice['client_order_id'] ?: '—') ?></bdi></dd></div>
             <div><dt>سرویس و شرح</dt><dd><?= $escape($invoice['client_id']) ?> · <?= $escape($invoice['description']) ?></dd></div>
             <div><dt>زمان ایجاد و پرداخت</dt><dd dir="ltr"><?= $escape($invoice['created_at']) ?> · <?= $escape($invoice['paid_at'] ?: '—') ?></dd></div>
             <div><dt>شناسه درگاه و کد پیگیری</dt><dd dir="ltr"><?= $escape($invoice['authority'] ?: '—') ?> · <?= $escape($invoice['payment_ref_id'] ?: '—') ?></dd></div>
             <?php if ($invoice['user_id'] && hasAdminPermission('users.view')): ?><div><dt>مشتری</dt><dd><a class="text-[var(--accent-vivid)]" href="user_detail.php?id=<?= (int)$invoice['user_id'] ?>">مشاهده پرونده کاربر</a></dd></div><?php endif; ?>
         </dl>
+        <section class="rounded-2xl border border-[var(--border-subtle)] p-5 space-y-3">
+            <h2 class="font-bold">خط زمانی فاکتور</h2>
+            <?php if (!$events): ?><p>برای این فاکتور رویداد جداگانه ثبت نشده است.</p><?php endif; ?>
+            <ol class="space-y-2">
+                <?php foreach ($events as $event): ?>
+                    <li><?= $escape($eventNames[$event['event']] ?? $event['event']) ?>
+                        <?php if ($event['detail'] !== null): ?> · <bdi><?= $escape($event['detail']) ?></bdi><?php endif; ?>
+                        · <bdi><?= $escape($event['created_at']) ?></bdi>
+                    </li>
+                <?php endforeach; ?>
+            </ol>
+        </section>
         <?php if (hasAdminPermission('finance.manage') && $invoice['status'] !== 'paid' && !empty($invoice['authority'])): ?>
             <form method="post">
                 <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">

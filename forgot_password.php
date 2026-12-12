@@ -16,7 +16,7 @@ require_once __DIR__ . '/includes/sso.php';
 $ssoQuery = ssoBrowserQuery($redirectUri, $ssoState, $ssoChallenge);
 require_once __DIR__ . '/includes/wallet_continuation.php';
 $continueToWallet = walletContinuationRequested($redirectUri);
-$accountQuery = $continueToWallet ? '?continue=wallet' : $ssoQuery;
+$accountQuery = $continueToWallet ? walletContinuationQuery() : $ssoQuery;
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
@@ -85,10 +85,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
+        $requestId = 0;
+        if (($data['action'] ?? '') === 'verify_otp') {
+            $lookup = $pdo->prepare('SELECT request_id FROM core_recovery_challenges WHERE public_id = ? AND expires_at > NOW()');
+            $lookup->execute([filter_var($data['request_id'] ?? null, FILTER_VALIDATE_INT) ?: 0]);
+            $requestId = (int)$lookup->fetchColumn();
+        }
         $result = match ($data['action'] ?? '') {
             'request_otp' => initiatePasswordReset($pdo, trim($data['identifier'] ?? ''), trim($data['channel'] ?? 'auto')),
             'verify_otp' => verifyPasswordResetOtp(
-                $pdo, filter_var($data['request_id'] ?? null, FILTER_VALIDATE_INT) ?: 0, trim($data['code'] ?? '')
+                $pdo, $requestId, coreAsciiDigits(trim($data['code'] ?? ''))
             ),
             'complete_reset' => completePasswordReset($pdo, trim($data['reset_token'] ?? ''), $data['new_password'] ?? ''),
             default => ['success' => false, 'message' => 'عملیات بازیابی نامعتبر است.'],
