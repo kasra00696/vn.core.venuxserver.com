@@ -25,6 +25,13 @@ $error = '';
 $amount = 50000;
 $requestKey = bin2hex(random_bytes(16));
 $canPay = false;
+$transactions = [];
+$walletInvoices = [];
+$historyError = false;
+$transactionPage = max(1, min(100000, (int)($_GET['transactions_page'] ?? 1)));
+$invoicePage = max(1, min(100000, (int)($_GET['invoices_page'] ?? 1)));
+$transactionOffset = ($transactionPage - 1) * 50;
+$invoiceOffset = ($invoicePage - 1) * 50;
 
 try {
     if (coreBrowserSessionHash() !== null) {
@@ -44,6 +51,25 @@ try {
         $lookup->execute([$userId]);
         $balance = (int)$lookup->fetchColumn();
         $canPay = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
+
+        try {
+            $history = $pdo->prepare('SELECT t.amount, t.balance_after, t.type, t.description, t.created_at
+                FROM wallet_transactions t JOIN wallets w ON w.id = t.wallet_id
+                WHERE w.user_id = ? ORDER BY t.id DESC LIMIT 51 OFFSET ' . $transactionOffset);
+            $history->execute([$userId]);
+            $transactions = $history->fetchAll();
+            $history = $pdo->prepare('SELECT invoice_num, amount_irr, status, created_at, (expires_at <= NOW()) AS checkout_expired
+                FROM invoices WHERE user_id = ? AND client_id = ? ORDER BY id DESC LIMIT 51 OFFSET ' . $invoiceOffset);
+            $history->execute([$userId, CORE_WALLET_CLIENT]);
+            $walletInvoices = $history->fetchAll();
+            $moreTransactions = count($transactions) > 50;
+            $moreInvoices = count($walletInvoices) > 50;
+            $transactions = array_slice($transactions, 0, 50);
+            $walletInvoices = array_slice($walletInvoices, 0, 50);
+        } catch (Throwable $e) {
+            $historyError = true;
+            error_log('Wallet history query failed');
+        }
 
         if ($number !== '') {
             $candidate = findInvoice($pdo, $number);
@@ -94,9 +120,10 @@ try {
         }
     }
 } catch (Throwable $e) {
-    error_log('Wallet checkout: ' . $e->getMessage());
+    $incident = bin2hex(random_bytes(8));
+    error_log('Wallet checkout failed [' . $incident . ']');
     http_response_code(503);
-    $error = 'کیف پول موقتاً در دسترس نیست. دوباره تلاش کنید.';
+    $error = 'کیف پول موقتاً در دسترس نیست. شناسه پیگیری: ' . $incident;
 }
 
 $csrfToken = $user ? generateCsrfToken() : '';

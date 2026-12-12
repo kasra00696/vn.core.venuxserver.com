@@ -5,6 +5,8 @@ if (!defined('VENUX_CORE')) {
 
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $status = $invoice ? invoiceStatus($invoice) : '';
+$invoiceStatuses = ['pending' => 'در انتظار', 'paid' => 'پرداخت‌شده', 'expired' => 'مهلت پرداخت پایان یافته', 'failed' => 'ناموفق', 'canceled' => 'لغوشده'];
+$transactionTypes = ['gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'manual_deposit' => 'افزایش موجودی', 'manual_withdrawal' => 'کاهش موجودی'];
 $balanceRials = abs($balance % 10);
 require __DIR__ . '/../../../includes/public_theme.php';
 ?>
@@ -43,6 +45,10 @@ require __DIR__ . '/../../../includes/public_theme.php';
         .wallet-message { border-radius: 12px; margin: 0 0 18px; padding: 14px; background: #fff0d6; color: #633b12; overflow-wrap: anywhere; }
         .wallet-message[data-paid="true"] { background: #dcfce7; color: #14532d; }
         .wallet-message p { margin: 6px 0; }
+        .wallet-history { margin-top: 24px; }
+        .wallet-history ul { list-style: none; padding: 0; }
+        .wallet-history li { padding: 14px 0; border-top: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
+        .wallet-history small { display: block; color: var(--text-secondary); margin-top: 5px; }
     </style>
 </head>
 <body class="wallet-page">
@@ -80,6 +86,12 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     ])) ?>">بررسی دوباره پرداخت</a></p>
                 <?php elseif ($status === 'expired'): ?>
                     <strong>مهلت شروع پرداخت تمام شده است.</strong>
+                    <?php if (!empty($invoice['authority'])): ?>
+                        <p>اگر پرداختی انجام داده‌اید، وضعیت آن را بررسی کنید.</p>
+                        <p><a href="/callback_zarinpal.php?<?= $escape(http_build_query([
+                            'invoice' => $number, 'Authority' => $invoice['authority'], 'Status' => 'OK',
+                        ])) ?>">بررسی دوباره پرداخت</a></p>
+                    <?php endif; ?>
                 <?php else: ?>
                     <strong>پرداخت تأیید نشد.</strong>
                 <?php endif; ?>
@@ -114,6 +126,49 @@ require __DIR__ . '/../../../includes/public_theme.php';
             <p class="wallet-hint">شارژ آنلاین موقتاً در دسترس نیست.</p>
         <?php endif; ?>
     </section>
+    <?php if ($user): ?>
+        <section id="history" class="wallet-panel wallet-history" aria-label="تاریخچه کیف پول">
+            <h2>تاریخچه کیف پول</h2>
+            <?php if ($historyError): ?>
+                <p role="status">تاریخچه موقتاً در دسترس نیست. دوباره تلاش کنید.</p>
+            <?php else: ?>
+                <h3>آخرین تراکنش‌ها</h3>
+                <?php if (!$transactions): ?><p>تراکنشی ثبت نشده است.</p><?php else: ?>
+                    <ul>
+                        <?php foreach ($transactions as $transaction): ?>
+                            <li>
+                                <strong dir="ltr"><?= $transaction['amount'] < 0 ? '−' : '+' ?><?= number_format(abs((int)$transaction['amount'])) ?> ریال</strong>
+                                <span><?= $escape($transactionTypes[$transaction['type']] ?? 'تراکنش کیف پول') ?></span>
+                                <span><?= $escape((string)($transaction['description'] ?: 'تراکنش کیف پول')) ?></span>
+                                <small>موجودی پس از تراکنش: <?= number_format((int)$transaction['balance_after']) ?> ریال · <bdi><?= $escape((string)$transaction['created_at']) ?></bdi></small>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <nav aria-label="صفحه‌های تراکنش">
+                    <?php if ($transactionPage > 1): ?><a href="?transactions_page=<?= $transactionPage - 1 ?>&amp;invoices_page=<?= $invoicePage ?>#history">تراکنش‌های جدیدتر</a><?php endif; ?>
+                    <?php if ($moreTransactions): ?><a href="?transactions_page=<?= $transactionPage + 1 ?>&amp;invoices_page=<?= $invoicePage ?>#history">تراکنش‌های قدیمی‌تر</a><?php endif; ?>
+                </nav>
+                <h3>درخواست‌های شارژ</h3>
+                <?php if (!$walletInvoices): ?><p>درخواست شارژی ثبت نشده است.</p><?php else: ?>
+                    <ul>
+                        <?php foreach ($walletInvoices as $item): ?>
+                            <li>
+                                <a href="/user_wallet.php?invoice=<?= rawurlencode($item['invoice_num']) ?>">مشاهده وضعیت و رسید</a>
+                                <span><?= number_format(intdiv((int)$item['amount_irr'], 10)) ?> تومان</span>
+                                <span><?= $escape($invoiceStatuses[invoiceStatus($item)] ?? 'نامشخص') ?></span>
+                                <small><bdi><?= $escape($item['invoice_num']) ?></bdi> · <bdi><?= $escape($item['created_at']) ?></bdi></small>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+                <nav aria-label="صفحه‌های درخواست شارژ">
+                    <?php if ($invoicePage > 1): ?><a href="?transactions_page=<?= $transactionPage ?>&amp;invoices_page=<?= $invoicePage - 1 ?>#history">درخواست‌های جدیدتر</a><?php endif; ?>
+                    <?php if ($moreInvoices): ?><a href="?transactions_page=<?= $transactionPage ?>&amp;invoices_page=<?= $invoicePage + 1 ?>#history">درخواست‌های قدیمی‌تر</a><?php endif; ?>
+                </nav>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
 </main>
 <script>
     const options = document.getElementById('wallet-options');

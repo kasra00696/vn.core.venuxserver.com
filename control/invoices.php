@@ -310,6 +310,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                             </td>
 
                             <td data-column="عملیات" class="py-3 text-left align-middle">
+                                <a href="invoice_detail.php?invoice=<?= urlencode($inv['invoice_num']); ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] text-xs font-bold inline-flex">پرونده فاکتور</a>
                                 <a href="../pay.php?invoice=<?= urlencode($inv['invoice_num']); ?>" target="_blank" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-vivid)] text-xs font-bold inline-flex items-center justify-center">
                                     صفحه پرداخت ←
                                 </a>

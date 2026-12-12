@@ -74,6 +74,7 @@ function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
         ? getSystemSetting($pdo, 'zarinpal_sandbox', '0') === '1' : (bool)$invoice['sandbox'];
     $result = verifyZarinPalPayment($merchant, (int)$invoice['amount_irr'], $invoice['authority'], $sandbox);
     if (!$result['success'] || $result['ref_id'] === '') {
+        error_log('Payment verification pending for invoice ' . $invoice['invoice_num']);
         return null;
     }
 
@@ -137,11 +138,13 @@ function verifyInvoicePayment(PDO $pdo, array $invoice): ?array
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
+        error_log('Payment settlement failed for invoice ' . $invoice['invoice_num']);
         throw $e;
     }
 
     $current['status'] = 'paid';
     $current['payment_ref_id'] = $result['ref_id'];
+    error_log('Payment settlement confirmed for invoice ' . $current['invoice_num']);
     if ($alreadyRecorded) {
         return $current;
     }

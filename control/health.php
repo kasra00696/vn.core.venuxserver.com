@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ۱. بررسی سلامت دیتابیس
+$dbMetadataAvailable = true;
 $dbStatus = [
     'connected' => true,
     'host'      => defined('DB_HOST') ? DB_HOST : 'localhost',
@@ -92,7 +93,10 @@ try {
     $dbStatus['version'] = $pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
     $csRow = $pdo->query("SHOW VARIABLES LIKE 'character_set_database'")->fetch();
     $dbStatus['charset'] = $csRow['Value'] ?? 'utf8mb4';
-} catch (Exception $e) {}
+} catch (Exception $e) {
+    $dbMetadataAvailable = false;
+    error_log('Health database metadata check failed');
+}
 
 // جداول اختصاصی هسته مرکزی (Venux Core Tables)
 $coreTables = [
@@ -160,10 +164,12 @@ foreach ($moduleTables as $tbl => $info) {
 }
 
 // بررسی عدم تناقض داده‌ها
-$orphanWalletsCount = 0;
+$orphanWalletsCount = null;
 try {
     $orphanWalletsCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE id NOT IN (SELECT user_id FROM wallets)")->fetchColumn();
-} catch (Exception $e) {}
+} catch (Exception $e) {
+    error_log('Health wallet consistency check failed');
+}
 
 // ۲. بررسی سلامت محیط PHP و اکستنشن‌ها
 $requiredExtensions = ['pdo', 'pdo_mysql', 'curl', 'openssl', 'mbstring', 'json', 'filter'];
@@ -327,6 +333,7 @@ if ($missingExtCount > 0)        $healthScore -= ($missingExtCount * 20);
 if ($orphanWalletsCount > 0)     $healthScore -= 5;
 if (!$isSystemLocked)            $healthScore -= 10;
 $healthScore = max(0, min(100, $healthScore));
+if ($orphanWalletsCount === null || !$dbMetadataAvailable) $healthScore = null;
 require_once __DIR__ . '/layout_header.php';
 ?>
 
@@ -356,12 +363,13 @@ require_once __DIR__ . '/layout_header.php';
             <div class="flex items-center gap-3">
                 <h2 class="text-lg font-black text-slate-800 dark:text-slate-100">شاخص سلامت و پایداری هسته مرکزی</h2>
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold <?= $healthScore >= 90 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : ($healthScore >= 70 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'); ?>">
-                    <?= $healthScore; ?>٪ پایدار
+                    <?= $healthScore === null ? 'وضعیت نامشخص' : $healthScore . '٪ پایدار'; ?>
                 </span>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 پایش خودکار پایگاه داده، جداول متمرکز، کیف پول‌ها، سلامت اکستنشن‌های PHP و وب‌سرویس‌ها
             </p>
+            <p class="text-xs text-slate-500 mt-1">زمان بررسی: <bdi><?= htmlspecialchars(date('Y-m-d H:i:s'), ENT_QUOTES, 'UTF-8'); ?></bdi></p>
         </div>
     </div>
 
@@ -478,7 +486,9 @@ require_once __DIR__ . '/layout_header.php';
                 </table>
             </div>
 
-            <?php if ($orphanWalletsCount > 0): ?>
+            <?php if ($orphanWalletsCount === null): ?>
+                <p class="p-3.5 text-amber-600" role="status">بررسی یکپارچگی کیف پول‌ها در دسترس نیست.</p>
+            <?php elseif ($orphanWalletsCount > 0): ?>
                 <div class="p-3.5 bg-amber-500/10 border-t border-amber-500/20 flex items-center justify-between text-xs">
                     <span class="text-amber-600 dark:text-amber-400 font-bold">
                         تعداد <?= $orphanWalletsCount; ?> کاربر فاقد کیف پول هستند.

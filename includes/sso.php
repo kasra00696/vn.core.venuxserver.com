@@ -73,6 +73,7 @@ function createSsoCode(PDO $pdo, int $userId, string $redirect, string $clientId
 {
     $code = bin2hex(random_bytes(32));
     storeSsoCode($pdo, ssoCodeHash($code, $challenge), $userId, $redirect, $clientId);
+    error_log('SSO code issued for client ' . preg_replace('/[^a-zA-Z0-9_-]/', '', $clientId));
     return $code;
 }
 
@@ -93,8 +94,10 @@ function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect
         return null;
     }
     $challenge = $verifier === null ? '' : rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
-    return consumeSsoCode($pdo, ssoCodeHash($code, $challenge), $client['id'], $redirect,
+    $result = consumeSsoCode($pdo, ssoCodeHash($code, $challenge), $client['id'], $redirect,
         static fn(int $userId): array => generateUserCoreToken($pdo, $userId));
+    error_log('SSO exchange ' . ($result ? 'succeeded' : 'rejected') . ' for client ' . preg_replace('/[^a-zA-Z0-9_-]/', '', $client['id']));
+    return $result;
 }
 
 function consumeSsoCode(PDO $pdo, string $hash, string $clientId, string $redirect, callable $issueSession): ?array
