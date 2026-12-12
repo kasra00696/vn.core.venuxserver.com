@@ -10,7 +10,7 @@ git ls-files -z -- \
     api/ assets/ control/ core/ includes/ modules/ \
     config/.htaccess config/database.php \
     index.php login.php logout.php register.php user_login.php user_wallet.php \
-    forgot_password.php pay.php callback_zarinpal.php |
+    forgot_password.php pay.php callback_zarinpal.php sso_session.php |
     rsync -t --delay-updates --from0 --files-from=- \
         --exclude='uploads/' --exclude='storage/' --exclude='cache/' \
         --exclude='tmp/' --exclude='logs/' --exclude='.env*' \

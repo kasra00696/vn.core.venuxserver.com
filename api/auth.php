@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/../includes/client_auth.php';
-require_once __DIR__ . '/../includes/sso.php';
+require_once __DIR__ . '/../includes/sso_browser_handoff.php';
 $pdo = getDBConnection();
 
 // خواندن بدنه JSON و ادغام با پارامترهای درخواست
@@ -66,6 +66,7 @@ switch ($action) {
         apiResponse(200, ['success' => true, 'token_data' => $result]);
 
     case 'login':
+        $handoff = ssoHandoffRequest($input);
         $identifier = $input['identifier'] ?? $input['username'] ?? '';
         $password = $input['password'] ?? '';
         if (!is_string($identifier) || !is_string($password)) {
@@ -74,13 +75,14 @@ switch ($action) {
         $identifier = trim($identifier);
         $res = attemptClientLogin($pdo, $identifier, $password);
         http_response_code($res['success'] ? 200 : 401);
-        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+        echo json_encode(attachSsoHandoff($pdo, $res, $handoff), JSON_UNESCAPED_UNICODE);
         break;
 
     case 'register':
+        $handoff = ssoHandoffRequest($input);
         $res = attemptClientRegister($pdo, $input);
         http_response_code($res['success'] ? 201 : 400);
-        echo json_encode($res, JSON_UNESCAPED_UNICODE);
+        echo json_encode(attachSsoHandoff($pdo, $res, $handoff), JSON_UNESCAPED_UNICODE);
         break;
 
     case 'profile':

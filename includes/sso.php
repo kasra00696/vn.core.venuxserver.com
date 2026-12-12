@@ -72,11 +72,16 @@ function ssoCodeHash(string $code, string $challenge): string
 function createSsoCode(PDO $pdo, int $userId, string $redirect, string $clientId, string $challenge = ''): string
 {
     $code = bin2hex(random_bytes(32));
+    storeSsoCode($pdo, ssoCodeHash($code, $challenge), $userId, $redirect, $clientId);
+    return $code;
+}
+
+function storeSsoCode(PDO $pdo, string $hash, int $userId, string $redirect, string $clientId): void
+{
     $pdo->prepare('DELETE FROM sso_codes WHERE expires_at <= NOW() LIMIT 100')->execute();
     $pdo->prepare('INSERT INTO sso_codes (code_hash, user_id, client_id, redirect_uri, expires_at)
         VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 90 SECOND))')
-        ->execute([ssoCodeHash($code, $challenge), $userId, $clientId, $redirect]);
-    return $code;
+        ->execute([$hash, $userId, $clientId, $redirect]);
 }
 
 function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect, ?string $verifier = null): ?array
@@ -88,9 +93,14 @@ function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect
         return null;
     }
     $challenge = $verifier === null ? '' : rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
-    $hash = ssoCodeHash($code, $challenge);
+    return consumeSsoCode($pdo, ssoCodeHash($code, $challenge), $client['id'], $redirect,
+        static fn(int $userId): array => generateUserCoreToken($pdo, $userId));
+}
+
+function consumeSsoCode(PDO $pdo, string $hash, string $clientId, string $redirect, callable $issueSession): ?array
+{
     $lookup = $pdo->prepare('SELECT user_id FROM sso_codes WHERE code_hash = ? AND client_id = ? AND expires_at > NOW()');
-    $lookup->execute([$hash, $client['id']]);
+    $lookup->execute([$hash, $clientId]);
     $userId = $lookup->fetchColumn();
     if ($userId === false) {
         return null;
@@ -108,7 +118,7 @@ function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect
 
         $stmt = $pdo->prepare('SELECT user_id, redirect_uri FROM sso_codes
             WHERE code_hash = ? AND client_id = ? AND expires_at > NOW() FOR UPDATE');
-        $stmt->execute([$hash, $client['id']]);
+        $stmt->execute([$hash, $clientId]);
         $row = $stmt->fetch();
         if (!$row || (int)$row['user_id'] !== (int)$userId || $row['redirect_uri'] !== $redirect) {
             $pdo->rollBack();
@@ -116,7 +126,7 @@ function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect
         }
 
         $pdo->prepare('DELETE FROM sso_codes WHERE code_hash = ?')->execute([$hash]);
-        $token = generateUserCoreToken($pdo, (int)$userId);
+        $token = $issueSession((int)$userId);
         $pdo->commit();
         return $token;
     } catch (Throwable $e) {
