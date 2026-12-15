@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       db:
         image: mariadb:11.4
@@ -20,7 +20,7 @@ jobs:
       DB_NAME: venux_test_core
       VENUX_TEST_UPGRADE_DB: venux_test_legacy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -33,7 +33,8 @@ jobs:
       - run: npm ci && npm run build:css
       - run: |
           npm install --no-save --package-lock=false playwright@1.55.1
-          npx playwright install --with-deps chromium
+          export BROWSER_CHANNEL=chrome
+          google-chrome --version
           export DB_NAME=venux_test_web
           php scripts/migrate.php apply
           export WEB_TEST_PASSWORD=$(openssl rand -hex 18)
