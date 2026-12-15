@@ -9,8 +9,33 @@ function integrationClients(): array
     static $clients;
     if ($clients === null) {
         $path = __DIR__ . '/../config/integrations.local.php';
-        $clients = is_file($path) ? require $path : [];
+        $clients = withVenuxBrowserClients(is_file($path) ? require $path : []);
     }
+    return $clients;
+}
+
+function withVenuxBrowserClients(array $clients): array
+{
+    $storage = $clients['vstorage'] ?? [];
+    if (($storage['first_party_browser_sso'] ?? true) === true) {
+        $storage['permissions'] = array_values(array_unique([...($storage['permissions'] ?? []), 'sso.exchange']));
+        $storage['sso_callbacks'] = array_values(array_unique([...($storage['sso_callbacks'] ?? []),
+            'https://vstorage.venuxserver.com/auth/callback']));
+        $storage['sso_pkce'] ??= true;
+        $clients['vstorage'] = $storage;
+    }
+
+    $sales = $clients['vnserver'] ?? [];
+    $callback = 'https://new.venuxserver.com/auth/callback';
+    if (($sales['first_party_browser_sso'] ?? true) === true && ($sales['sso_pkce'] ?? false) === true
+        && in_array('sso.exchange', $sales['permissions'] ?? [], true)
+        && integrationCallbackAllowed($sales, 'sso_callbacks', $callback)
+        && !in_array('sso.browser_session', $sales['permissions'], true)) {
+        $sales['permissions'][] = 'sso.browser_session';
+        $sales['sso_browser_session_callbacks'] = [$callback];
+        $clients['vnserver'] = $sales;
+    }
+
     return $clients;
 }
 

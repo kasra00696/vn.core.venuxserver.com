@@ -35,7 +35,7 @@ if ($method === 'GET') {
     }
 
     $params = ['state' => $state];
-    if (in_array('sso.browser_session', $client['permissions'], true)) {
+    if (ssoBrowserHandoffAllowed($client, $redirect)) {
         $params['browser_challenge'] = ssoBrowserBinding(true);
     }
     try {
@@ -48,7 +48,7 @@ if ($method === 'GET') {
     integrationRedirect($redirect, $params);
 }
 
-if (!in_array('sso.browser_session', $client['permissions'], true)
+if (!ssoBrowserHandoffAllowed($client, $redirect)
     || ($_SERVER['HTTP_ORIGIN'] ?? '') !== $origin) {
     http_response_code(403);
     exit('مبدأ درخواست ساخت نشست مرورگر مجاز نیست.');

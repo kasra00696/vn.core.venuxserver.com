@@ -42,6 +42,14 @@ function ssoHandoffHash(string $code, string $binding, string $state): string
     return hash('sha256', "browser-handoff:$code:$binding:$state");
 }
 
+function ssoBrowserHandoffAllowed(array $client, string $redirect): bool
+{
+    return in_array('sso.browser_session', $client['permissions'] ?? [], true)
+        && integrationCallbackAllowed($client, 'sso_callbacks', $redirect)
+        && (!array_key_exists('sso_browser_session_callbacks', $client)
+            || integrationCallbackAllowed($client, 'sso_browser_session_callbacks', $redirect));
+}
+
 function ssoHandoffRequest(array $input): ?array
 {
     if (!array_key_exists('browser_handoff', $input)) {
@@ -58,7 +66,7 @@ function ssoHandoffRequest(array $input): ?array
     $redirect = $handoff['redirect_uri'] ?? '';
     $binding = $handoff['browser_challenge'] ?? '';
     $state = $handoff['state'] ?? '';
-    if (!is_string($redirect) || !integrationCallbackAllowed($client, 'sso_callbacks', $redirect)
+    if (!is_string($redirect) || !ssoBrowserHandoffAllowed($client, $redirect)
         || ssoClientId($redirect) !== $client['id']
         || !is_string($binding) || !preg_match('/^[a-f0-9]{64}$/D', $binding)
         || !is_string($state) || !preg_match('/^[A-Za-z0-9._~-]{16,256}$/D', $state)) {
