@@ -4,6 +4,8 @@ if (!defined('VENUX_CORE')) {
     exit;
 }
 
+require_once __DIR__.'/telemetry.php';
+
 function integrationClients(): array
 {
     static $clients;
@@ -91,6 +93,7 @@ function integrationRedirect(string $url, array $params): void
 
 function apiResponse(int $status, array $body): void
 {
+    if (!headers_sent()) header('X-Request-ID: '.coreRequestId());
     http_response_code($status);
     echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;

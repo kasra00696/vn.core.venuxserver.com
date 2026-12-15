@@ -37,7 +37,7 @@ if ($method === 'POST' && $isJson) {
     $identifier = $input['identifier'] ?? $input['username'] ?? '';
     $password = $input['password'] ?? '';
     $res = is_string($identifier) && is_string($password)
-        ? attemptClientLogin($pdo, $identifier, $password)
+        ? attemptClientLogin($pdo, $identifier, $password, true, $input['otp'] ?? '')
         : ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است.'];
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($res, JSON_UNESCAPED_UNICODE);
@@ -73,7 +73,7 @@ if (!$isJson && $authUiEnabled) {
                 $password = $_POST['password'] ?? '';
                 $pdo->beginTransaction();
                 $res = is_string($identifier) && is_string($password)
-                    ? attemptClientLogin($pdo, $identifier, $password, false)
+                    ? attemptClientLogin($pdo, $identifier, $password, false, $_POST['otp'] ?? '')
                     : ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است.'];
                 if (!$res['success']) {
                     $pdo->commit();

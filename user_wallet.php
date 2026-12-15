@@ -37,7 +37,7 @@ $invoiceOffset = ($invoicePage - 1) * 50;
 $historyFrom = coreDateFilter($_GET['from'] ?? null);
 $historyThrough = coreDateFilter($_GET['through'] ?? null);
 $historyType = $_GET['type'] ?? '';
-$historyType = in_array($historyType, ['gateway_deposit', 'service_purchase', 'market_purchase', 'admin_adjustment'], true) ? $historyType : '';
+$historyType = in_array($historyType, ['gateway_deposit', 'service_refund', 'service_purchase', 'market_purchase', 'admin_adjustment'], true) ? $historyType : '';
 $historyStatus = $_GET['status'] ?? '';
 $historyStatus = in_array($historyStatus, ['paid', 'pending', 'expired', 'failed', 'canceled'], true) ? $historyStatus : '';
 $historyFilters = ['from' => $historyFrom, 'through' => $historyThrough, 'type' => $historyType, 'status' => $historyStatus];
@@ -59,16 +59,18 @@ try {
         }
     } else {
         $userId = (int)$user['id'];
-        $lookup = $pdo->prepare('SELECT balance_irr FROM wallets WHERE user_id = ?');
+        $lookup = $pdo->prepare('SELECT balance_irr - locked_balance_irr available,locked_balance_irr FROM wallets WHERE user_id = ?');
         $lookup->execute([$userId]);
-        $storedBalance = $lookup->fetchColumn();
+        $balances = $lookup->fetch();
+        $storedBalance = $balances['available'] ?? false;
+        $reserved = (int)($balances['locked_balance_irr'] ?? 0);
         $balance = $storedBalance === false ? null : (int)$storedBalance;
         $canPay = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
 
         if ($number === '' && $method === 'GET') {
             try {
                 $txWhere = ['w.user_id = ?'];
-                $invoiceWhere = ['user_id = ?', 'client_id = ?'];
+                $invoiceWhere = ['user_id = ?', "(client_id = ? OR EXISTS (SELECT 1 FROM invoice_integrations m WHERE m.invoice_id=i.id AND m.payment_kind='wallet_topup'))"];
                 $txParams = [$userId];
                 $invoiceParams = [$userId, CORE_WALLET_CLIENT];
                 if ($historyFrom !== '') {
@@ -85,23 +87,16 @@ try {
                     $txWhere[] = 't.type = ?';
                     $txParams[] = $historyType;
                 }
-                if ($historyStatus === 'expired') {
-                    $invoiceWhere[] = "(status = 'expired' OR (status = 'pending' AND expires_at <= NOW() AND authority IS NOT NULL))";
-                } elseif ($historyStatus === 'pending') {
-                    $invoiceWhere[] = "status = 'pending' AND expires_at > NOW()";
-                } elseif ($historyStatus === 'failed') {
-                    $invoiceWhere[] = "(status = 'failed' OR (status = 'pending' AND authority IS NULL))";
-                } elseif ($historyStatus !== '') {
-                    $invoiceWhere[] = 'status = ?';
-                    $invoiceParams[] = $historyStatus;
-                }
-                $history = $pdo->prepare('SELECT t.amount, t.balance_after, t.type, t.created_at
+                if ($historyStatus !== '') $invoiceWhere[] = coreInvoiceFilter($historyStatus);
+                $history = $pdo->prepare('SELECT t.amount, t.balance_after, t.type, t.created_at,t.service_source,t.reference_id,
+                    (SELECT i.amount_irr FROM invoices i WHERE i.user_id=w.user_id AND i.authority=t.authority_code
+                        AND i.client_id=t.service_source AND i.status="paid" AND i.payment_ref_id=t.reference_id LIMIT 1) paid_amount
                     FROM wallet_transactions t JOIN wallets w ON w.id = t.wallet_id
                     WHERE ' . implode(' AND ', $txWhere) . ' ORDER BY t.id DESC LIMIT 51 OFFSET ' . $transactionOffset);
                 $history->execute($txParams);
                 $transactions = $history->fetchAll();
-                $history = $pdo->prepare('SELECT invoice_num, amount_irr, authority, status, created_at, (expires_at <= NOW()) AS checkout_expired
-                    FROM invoices WHERE ' . implode(' AND ', $invoiceWhere) . ' ORDER BY id DESC LIMIT 51 OFFSET ' . $invoiceOffset);
+                $history = $pdo->prepare('SELECT i.invoice_num, i.amount_irr, i.authority, i.status, i.created_at, (i.expires_at <= NOW()) AS checkout_expired
+                    FROM invoices i WHERE ' . implode(' AND ', $invoiceWhere) . ' ORDER BY id DESC LIMIT 51 OFFSET ' . $invoiceOffset);
                 $history->execute($invoiceParams);
                 $walletInvoices = $history->fetchAll();
                 $moreTransactions = count($transactions) > 50;
@@ -116,7 +111,7 @@ try {
 
         if ($number !== '') {
             $candidate = findInvoice($pdo, $number);
-            if ($candidate && (int)$candidate['user_id'] === $userId && $candidate['client_id'] === CORE_WALLET_CLIENT) {
+            if ($candidate && (int)$candidate['user_id'] === $userId && ($candidate['client_id'] === CORE_WALLET_CLIENT || $candidate['payment_kind'] === 'wallet_topup')) {
                 $invoice = $candidate;
             } else {
                 http_response_code(404);

@@ -38,6 +38,9 @@ try {
         }
     }
     if ($invoice) {
+        $reviewQuery = $pdo->prepare('SELECT * FROM core_payment_reviews WHERE invoice_id=?');
+        $reviewQuery->execute([$invoice['id']]);
+        $review = $reviewQuery->fetch();
         $history = $pdo->prepare('SELECT event, detail, created_at FROM invoice_events WHERE invoice_id = ? ORDER BY id DESC LIMIT 50');
         $history->execute([$invoice['id']]);
         $events = $history->fetchAll();
@@ -62,6 +65,13 @@ $statuses = ['pending' => 'در انتظار', 'expired' => 'مهلت شروع �
         <dl class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 space-y-4 break-words">
             <div><dt>شماره فاکتور</dt><dd dir="ltr"><?= $escape($invoice['invoice_num']) ?></dd></div>
             <div><dt>وضعیت</dt><dd><?= $escape($statuses[invoiceStatus($invoice)] ?? $invoice['status']) ?></dd></div>
+            <?php if (!empty($review)): ?>
+            <div><dt>تطبیق خودکار</dt><dd><?= (int)$review['attempts'] ?> تلاش · <?= $escape($review['outcome']) ?>
+                <?php if ($invoice['status']==='pending'): ?>
+                    · <?= $review['manual'] || strtotime($invoice['expires_at']) < time()-259200 ? 'رسیدگی دستی' : 'بررسی بعدی ' . $escape($review['next_check']) ?>
+                <?php endif; ?>
+            </dd></div>
+            <?php endif; ?>
             <div><dt>مبلغ</dt><dd><?= number_format((int)$invoice['amount_irr']) ?> ریال</dd></div>
             <div><dt>شناسهٔ سفارش سرویس</dt><dd><bdi><?= $escape($invoice['client_order_id'] ?: '—') ?></bdi></dd></div>
             <div><dt>سرویس و شرح</dt><dd><?= $escape($invoice['client_id']) ?> · <?= $escape($invoice['description']) ?></dd></div>

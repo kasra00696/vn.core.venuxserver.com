@@ -30,6 +30,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             to { opacity: 1; transform: translateY(0); }
         }
     </style>
+    <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="bg-[var(--bg-base)] text-[var(--text-primary)] min-h-screen flex flex-col justify-between font-sans selection:bg-blue-500/20 transition-colors duration-300 p-4 sm:p-6">
 

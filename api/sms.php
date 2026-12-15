@@ -114,6 +114,6 @@ try {
     }
     apiResponse($result['success'] ? 200 : 502, $result);
 } catch (Throwable $e) {
-    error_log('SMS API: ' . $e->getMessage());
+    coreIncident($pdo,'sms.api',$e);
     apiError(503, 'سرویس پیامک موقتاً در دسترس نیست.');
 }

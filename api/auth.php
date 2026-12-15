@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 require_once __DIR__ . '/../includes/client_auth.php';
 require_once __DIR__ . '/../includes/sso_browser_handoff.php';
 $pdo = getDBConnection();
+header('X-Request-ID: '.coreRequestId());
 
 // خواندن بدنه JSON و ادغام با پارامترهای درخواست
 $rawInput = file_get_contents('php://input');
@@ -57,12 +58,13 @@ switch ($action) {
                 ? exchangeSsoCode($pdo, $client, $code, $redirect, $verifier)
                 : null;
         } catch (Throwable $e) {
-            error_log('SSO exchange: ' . $e->getMessage());
+            coreIncident($pdo,'auth.exchange',$e);
             apiError(503, 'تبادل کد ورود موقتاً در دسترس نیست.');
         }
         if (!$result) {
             apiError(400, 'کد ورود نامعتبر، مصرف‌شده یا منقضی است.');
         }
+        coreClientSeen($pdo,$client['id']);
         apiResponse(200, ['success' => true, 'token_data' => $result]);
 
     case 'login':
@@ -73,7 +75,7 @@ switch ($action) {
             apiError(400, 'اطلاعات ورود نامعتبر است.');
         }
         $identifier = trim($identifier);
-        $res = attemptClientLogin($pdo, $identifier, $password);
+        $res = attemptClientLogin($pdo, $identifier, $password, true, $input['otp'] ?? '');
         http_response_code($res['success'] ? 200 : 401);
         echo json_encode(attachSsoHandoff($pdo, $res, $handoff), JSON_UNESCAPED_UNICODE);
         break;
@@ -94,7 +96,7 @@ switch ($action) {
         }
 
         $stmt = $pdo->prepare("
-            SELECT t.*, u.id as user_id, u.uuid, u.username, u.display_name, u.phone, u.email, u.is_verified, u.status, COALESCE(w.balance_irr, 0) as balance_irr
+            SELECT t.*, u.id as user_id, u.uuid, u.username, u.display_name, u.phone, u.email, u.is_verified, u.status, COALESCE(w.balance_irr - w.locked_balance_irr, 0) as balance_irr
             FROM user_tokens t
             JOIN users u ON t.user_id = u.id
             LEFT JOIN wallets w ON u.id = w.user_id
@@ -208,7 +210,7 @@ switch ($action) {
         logUserActivity($pdo, $userId, 'profile_updated', 'success', "اطلاعات پروفایل کاربر به‌روزرسانی گردید (نام نمایشی: {$displayName})");
 
         // دریافت اطلاعات تازه و موجودی کیف پول
-        $userRow = $pdo->prepare("SELECT u.*, COALESCE(w.balance_irr, 0) as balance_irr FROM users u LEFT JOIN wallets w ON u.id = w.user_id WHERE u.id = ?");
+        $userRow = $pdo->prepare("SELECT u.*, COALESCE(w.balance_irr - w.locked_balance_irr, 0) as balance_irr FROM users u LEFT JOIN wallets w ON u.id = w.user_id WHERE u.id = ?");
         $userRow->execute([$userId]);
         $u = $userRow->fetch();
 

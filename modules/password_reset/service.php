@@ -493,8 +493,8 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
     if (!preg_match('/^[a-f0-9]{64}$/D', $resetToken)) {
         return $invalid;
     }
-    if (strlen($newPassword) < 6 || strlen($newPassword) > 72 || str_contains($newPassword, "\0")) {
-        return ['success' => false, 'message' => 'رمز عبور باید بین ۶ تا ۷۲ بایت باشد.'];
+    if (!coreValidPassword($newPassword)) {
+        return ['success' => false, 'message' => 'رمز عبور باید حداقل ۶ نویسه و حداکثر ۷۲ بایت باشد.'];
     }
 
     $tokenHash = hash('sha256', $resetToken);
@@ -544,4 +544,3 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
     logUserActivity($pdo, $userId, 'password_reset_success', 'success', 'رمز عبور کاربر به‌روزرسانی شد.');
     return ['success' => true, 'message' => 'رمز جدید ثبت شد. می‌توانید وارد حساب شوید.'];
 }
-

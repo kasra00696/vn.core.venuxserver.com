@@ -10,7 +10,7 @@ if (!defined('VENUX_CORE')) {
 }
 
 require_once __DIR__ . '/../includes/auth.php';
-requireAdminAuth('../login.php');
+requireAdminPermission('settings.manage');
 require_once __DIR__ . '/../core/ModuleManager.php';
 
 $pdo = getDBConnection();
@@ -61,11 +61,7 @@ $pageTitle = 'مدیریت ماژول‌ها و افزونه‌ها';
 $currentPage = 'modules.php';
 require_once __DIR__ . '/layout_header.php';
 
-if (!hasAdminPermission('settings.manage') && ($currentAdmin['role'] ?? '') !== 'super_admin') {
-    echo '<div class="p-4 rounded-2xl bg-red-500/10 text-red-500 font-bold text-xs">شما مجوز مدیریت ماژول‌های هسته ونوکس را ندارید.</div>';
-    require_once __DIR__ . '/layout_footer.php';
-    exit;
-}
+
 
 $modules = VenuxModuleManager::getAvailableModules();
 $totalCount = count($modules);

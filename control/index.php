@@ -11,13 +11,13 @@ require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 require_once __DIR__ . '/data_status.php';
 
+require_once __DIR__ . '/../includes/operations.php';
+require_once __DIR__ . '/../includes/display.php';
 $pdo = getDBConnection();
 $canViewUsers = hasAdminPermission('users.view');
 $canViewFinance = hasAdminPermission('finance.view');
 $invoiceReviewCount = $canViewFinance ? readControlData('invoice-review', static fn() => (int)$pdo->query("
-    SELECT COUNT(*) FROM invoices i WHERE i.status = 'pending' AND i.authority IS NOT NULL AND (
-        i.expires_at <= NOW() OR EXISTS (SELECT 1 FROM invoice_events e
-            WHERE e.invoice_id = i.id AND e.event IN ('gateway_unavailable','gateway_review','not_confirmed')))")->fetchColumn()) : null;
+    SELECT COUNT(*) FROM invoices i WHERE " . coreInvoiceFilter('review'))->fetchColumn()) : null;
 $smsAttentionCount = hasAdminPermission('sms.view') ? readControlData('sms-review', static fn() => (int)$pdo->query("
     SELECT COUNT(*) FROM sms_logs WHERE status IN ('failed','undelivered')
     AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)")->fetchColumn()) : null;
@@ -78,8 +78,13 @@ $smsSent = $isSmsEnabled && hasAdminPermission('sms.view') ? readControlData('se
     (int)$pdo->query("SELECT COUNT(*) FROM sms_logs WHERE status IN ('sent', 'delivered')")->fetchColumn()) : null;
 $pwdResetSuccess = $isPwdResetEnabled && $canManageSettings ? readControlData('used-password-resets', static fn() =>
     (int)$pdo->query("SELECT COUNT(*) FROM password_reset_requests WHERE status = 'used'")->fetchColumn()) : null;
+$loginMetrics = $canViewUsers ? readControlData('login-metrics', static fn() => $pdo->query("
+    SELECT COUNT(DISTINCT CASE WHEN status='success' THEN user_id END) people,
+        COUNT(CASE WHEN status='success' THEN 1 END) successes,
+        COUNT(CASE WHEN status='failed' THEN 1 END) failures
+    FROM user_activity_logs WHERE action='login' AND created_at>=NOW()-INTERVAL 24 HOUR")->fetch()) : null;
 $authLogsCount = $canViewUsers ? readControlData('user-activity', static fn() =>
-    (int)$pdo->query("SELECT COUNT(*) FROM user_activity_logs WHERE action IN ('login', 'register') AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)")->fetchColumn()) : null;
+    (int)$pdo->query("SELECT COUNT(*) FROM user_browser_sessions WHERE expires_at > NOW()")->fetchColumn()) : null;
 
 // ============================================================
 // ۳. دریافت آمار واقعی ۷ روز گذشته و ساخت نمودار پویا
@@ -99,17 +104,12 @@ for ($i = 6; $i >= 0; $i--) {
 }
 
 $chartAvailable = $canViewFinance ? readControlData('invoice-chart', static function () use ($pdo, &$daysMap) {
-        $stmt = $pdo->query("
-            SELECT DATE(COALESCE(paid_at, created_at)) as day_date, COUNT(*) as cnt, COALESCE(SUM(amount_irr), 0) as sum_irr
-            FROM invoices
-            WHERE status = 'paid' AND COALESCE(paid_at, created_at) >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-            GROUP BY DATE(COALESCE(paid_at, created_at))
-        ");
-        while ($row = $stmt->fetch()) {
+        foreach (coreWeeklyReceipts($pdo) as $row) {
             $d = $row['day_date'];
             if (isset($daysMap[$d])) {
                 $daysMap[$d]['amount_toman'] = (int)($row['sum_irr'] / 10);
                 $daysMap[$d]['count'] = (int)$row['cnt'];
+                foreach (['orders','topups','legacy'] as $kind) $daysMap[$d][$kind] = (int)$row[$kind];
             }
         }
     return true;
@@ -203,7 +203,7 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
                 </span>
                 <span class="text-xs font-bold font-mono">زیرساخت ونوکس</span>
             </div>
-            <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-black/10 font-bold font-mono">v2.6</span>
+            <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-black/10 font-bold font-mono"><?= htmlspecialchars(substr(coreReleaseId(),0,8)) ?></span>
         </div>
 
         <div class="my-3 space-y-2.5">
@@ -246,15 +246,20 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
             <div>
                 <div class="flex items-center gap-2">
                     <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
-                    <span class="text-xs font-bold text-[var(--text-muted)]">گردش درآمدی فاکتورها (۷ روز اخیر)</span>
+                    <span class="text-xs font-bold text-[var(--text-muted)]">وصولی درگاه (۷ روز اخیر)</span>
                 </div>
                 <div class="flex items-baseline gap-3 mt-1.5">
                     <span class="text-2xl sm:text-3xl font-black text-[var(--text-primary)] font-mono">
                         <?= controlMetric($chartAvailable ? $sevenDaysSumToman : null, 'invoice-chart', ' تومان') ?>
                     </span>
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-600 font-mono inline-flex items-center justify-center">
-                        مجموع وصولی‌های موفق
+                        کل دریافتی
                     </span>
+                </div>
+                <div class="vn-breakdown">
+                    <?php if ($chartAvailable): foreach (['orders'=>'خرید مستقیم','topups'=>'شارژ','legacy'=>'قدیمی بدون دسته'] as $key=>$label): ?>
+                        <span><?= $label ?> <bdi><?= coreToman((int)array_sum(array_column($daysMap,$key))) ?></bdi></span>
+                    <?php endforeach; endif; ?>
                 </div>
             </div>
 
@@ -360,18 +365,20 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
     <!-- ۳. شاخص فعالیت نشست‌ها (۲۴ ساعت اخیر) -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold text-[var(--text-muted)]">نشست‌های ۲۴ ساعت اخیر</span>
+            <span class="text-xs font-bold text-[var(--text-muted)]">نشست‌های فعال مرورگر</span>
             <span class="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             </span>
         </div>
         <div class="my-2">
             <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($authLogsCount, 'user-activity', '') ?></span>
-            <span class="text-xs text-[var(--text-secondary)] block mt-0.5">ورود و ثبت‌نام با ثبت IP</span>
+            <span class="text-xs text-[var(--text-secondary)] block mt-0.5">نشست‌های منقضی‌نشده</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
-            <span class="text-[var(--text-muted)]">جریان SSO</span>
-            <span class="text-emerald-600 font-bold">ایمن و رمزنگاری‌شده</span>
+            <span>ورودهای ثبت‌شده در ۲۴ ساعت</span>
+            <?php if ($loginMetrics): ?>
+            <span><?= (int)$loginMetrics['people'] ?> کاربر · <?= (int)$loginMetrics['successes'] ?> موفق · <?= (int)$loginMetrics['failures'] ?> ناموفق</span>
+            <?php else: ?><span>—</span><?php endif; ?>
         </div>
     </div>
 

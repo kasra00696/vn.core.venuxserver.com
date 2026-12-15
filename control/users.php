@@ -83,10 +83,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
         $nationalId  = trim($_POST['national_id'] ?? '') ?: null;
         $address     = trim($_POST['address'] ?? '') ?: null;
 
-        if (empty($username) || (empty($phone) && empty($email)) || !is_string($password) || strlen($password) < 6
+        if (empty($username) || (empty($phone) && empty($email)) || !coreValidPassword($password)
             || ($phone !== null && !preg_match('/^09[0-9]{9}$/D', $phone))
             || ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL))
-            || strlen($password) > 72 || str_contains($password, "\0")) {
+        ) {
             header('Location: users.php?err=invalid_data');
             exit;
         }
@@ -156,7 +156,13 @@ $whereClauses = ["1=1"];
 $params = [];
 
 // جستجوی چندمعیاره با ایندکس
-if ($search !== '') {
+if (preg_match('/^#[1-9][0-9]*$/D',$search)) {
+    $whereClauses[] = 'u.id = ?';
+    $params[] = substr($search,1);
+} elseif (preg_match('/^09[0-9]{9}$/D',$search) || filter_var($search,FILTER_VALIDATE_EMAIL)) {
+    $whereClauses[] = '(u.phone = ? OR u.email = ?)';
+    $params = [$search,$search];
+} elseif ($search !== '') {
     $whereClauses[] = "(u.username LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!' OR u.national_id LIKE ? ESCAPE '!' OR u.display_name LIKE ? ESCAPE '!')";
     $like = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
     $params = array_merge($params, [$like, $like, $like, $like, $like]);

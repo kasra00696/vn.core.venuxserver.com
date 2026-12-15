@@ -49,6 +49,13 @@ $lookup = $pdo->prepare('SELECT session_hash, os, browser, last_used_at FROM use
 $lookup->execute([$id]);
 $sessions = $lookup->fetchAll();
 $pending = $_SESSION['core_contact'] ?? [];
+$factorEnabled = coreUserFactor($pdo,$id) !== null;
+$setup = $_SESSION['core_factor_setup'] ?? [];
+if (!$factorEnabled && isset($_GET['setup_factor']) && (($setup['hash'] ?? '')!==coreBrowserSessionHash() || ($setup['until'] ?? 0)<time())) {
+    $setup = $_SESSION['core_factor_setup'] = ['hash'=>coreBrowserSessionHash(),'secret'=>random_bytes(20),'until'=>time()+600];
+}
+$history = $pdo->prepare('SELECT action,status,created_at FROM user_activity_logs WHERE user_id=? ORDER BY id DESC LIMIT 10');
+$history->execute([$id]);
 $csrf = generateCsrfToken();
 $escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 require __DIR__ . '/includes/public_theme.php';
@@ -62,6 +69,7 @@ require __DIR__ . '/includes/public_theme.php';
     <link rel="stylesheet" href="/assets/css/tailwind.css">
     <link rel="stylesheet" href="/assets/css/style.css">
     <script defer src="/assets/js/app.js"></script>
+    <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body class="bg-[var(--bg-base)] text-[var(--text-primary)]">
 <main class="max-w-3xl mx-auto p-5 space-y-6">
@@ -74,7 +82,12 @@ require __DIR__ . '/includes/public_theme.php';
             <button type="submit" name="action" value="logout">خروج از این مرورگر</button>
         </form>
     </nav>
-    <h1 class="text-2xl font-bold">حساب <?= $escape($user['display_name'] ?: $user['username']) ?></h1>
+    <header class="vn-identity">
+        <small dir="ltr">VENUX ID</small>
+        <h1 class="text-2xl font-bold">حساب <?= $escape($user['display_name'] ?: $user['username']) ?></h1>
+        <div class="vn-row"><a href="#security-sessions"><?= count($sessions) ?> نشست فعال</a>
+        <a href="#factor">ورود دومرحله‌ای · <?= $factorEnabled?'فعال':'غیرفعال' ?></a></div>
+    </header>
     <?php if ($error): ?><p role="alert" class="p-3 rounded-xl border border-red-500"><?= $escape($error) ?></p><?php endif; ?>
     <?php if ($message): ?><p role="status" class="p-3 rounded-xl border border-emerald-500"><?= $escape($message) ?></p><?php endif; ?>
     <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4">
@@ -126,6 +139,28 @@ require __DIR__ . '/includes/public_theme.php';
                     </form>
                 <?php endif; ?>
             </div>
+        <?php endforeach; ?>
+    </section>
+    <section class="vn-panel" id="factor">
+        <h2>ورود دومرحله‌ای · <?= $factorEnabled?'فعال':'غیرفعال' ?></h2>
+        <?php if (!$factorEnabled && !isset($_GET['setup_factor'])): ?>
+            <a href="?setup_factor=1#factor">راه‌اندازی با برنامهٔ رمزساز</a>
+        <?php else: ?>
+            <?php if (!$factorEnabled): ?>
+            <p>این کلید را در برنامهٔ رمزساز وارد کنید و نسخه‌ای امن از آن نگه دارید. برای ورود مستقیم به سرویس‌هایی که فیلد کد ندارند از ورود یکپارچهٔ Core استفاده کنید.</p>
+            <code dir="ltr"><?= $escape(coreTotpSetupKey($setup['secret'])) ?></code>
+            <?php endif; ?>
+            <form method="post" class="vn-grid">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+                <label>رمز فعلی<input type="password" class="vn-field" autocomplete="current-password" name="password" required></label>
+                <label>کد برنامه<input class="vn-field" inputmode="numeric" autocomplete="one-time-code" name="otp" required maxlength="6"></label>
+                <button class="vn-action" name="action" value="<?= $factorEnabled?'disable_factor':'enable_factor' ?>"><?= $factorEnabled?'غیرفعال کردن':'فعال کردن' ?></button>
+            </form>
+        <?php endif; ?>
+    </section>
+    <section class="vn-panel"><h2>فعالیت‌های اخیر</h2>
+        <?php foreach ($history as $event): ?>
+            <p class="vn-row"><bdi><?= $escape($event['action']) ?></bdi><span><?= $event['status']==='success'?'موفق':'ناموفق' ?></span><bdi><?= $escape($event['created_at']) ?></bdi></p>
         <?php endforeach; ?>
     </section>
 </main>

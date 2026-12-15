@@ -12,6 +12,7 @@ if (!defined('VENUX_CORE')) {
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 requireAdminAuth('../login.php');
+require_once __DIR__ . '/../includes/schema_migrations.php';
 
 $pdo = getDBConnection();
 $currentAdmin = getCurrentAdmin();
@@ -199,6 +200,7 @@ function getVenuxNavSvg($key) {
             -webkit-backdrop-filter: blur(20px);
         }
     </style>
+    <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-hidden">
     <a class="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
@@ -219,7 +221,7 @@ function getVenuxNavSvg($key) {
                     </div>
                     <div>
                         <span class="font-bold text-sm block">Venux</span>
-                        <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core v2.6</span>
+                        <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core <bdi><?= htmlspecialchars(substr(coreReleaseId(),0,8)) ?></bdi></span>
                     </div>
                 </div>
                 <button type="button" id="sidebarCloseBtn" class="w-8 h-8 rounded-xl border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" aria-label="بستن منو">
@@ -228,89 +230,7 @@ function getVenuxNavSvg($key) {
             </div>
 
             <!-- منوهای اصلی -->
-            <nav class="space-y-1.5 text-xs font-semibold">
-                <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 mb-1">هسته مرکزی ونوکس</span>
-                
-                <a href="index.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'index.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('dashboard'); ?>
-                    <span>داشبورد مرکزی</span>
-                </a>
-
-                <?php if (hasAdminPermission('users.view')): ?>
-                <a href="users.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'users.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('users'); ?>
-                    <span>مدیریت کاربران</span>
-                </a>
-                <?php endif; ?>
-
-                <?php if (hasAdminPermission('finance.view')): ?>
-                <a href="finance.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'finance.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('finance'); ?>
-                    <span>میز مالی و کیف پول</span>
-                </a>
-                <?php endif; ?>
-
-                <?php if (hasAdminPermission('admins.view')): ?>
-                <a href="admins.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'admins.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('admins'); ?>
-                    <span>مدیران و سطوح دسترسی</span>
-                </a>
-                <?php endif; ?>
-
-                <!-- ماژول‌های فعال اکوسیستم -->
-                <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 pt-3 mb-1 border-t border-[var(--border-subtle)]">ماژول‌ها و درگاه‌ها</span>
-                
-                <?php if ($canManageSettings): ?>
-                <a href="modules.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'modules.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('modules'); ?>
-                    <span>مدیریت ماژول‌ها</span>
-                </a>
-                <?php endif; ?>
-
-                <?php if (hasAdminPermission('finance.view')): ?>
-                <a href="invoices.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'invoices.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('invoices'); ?>
-                    <span>فاکتورها و پرداخت‌ها</span>
-                </a>
-                <?php endif; ?>
-                <?php if ($showGatewaySettings): ?>
-                <a href="settings.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('settings'); ?>
-                    <span>تنظیمات درگاه زرین‌پال</span>
-                </a>
-                <?php endif; ?>
-
-                <?php if ($showSms): ?>
-                <a href="sms.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'sms.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('sms'); ?>
-                    <span>پیامک و لاگ‌ها (کاوه‌نگار)</span>
-                </a>
-                <?php endif; ?>
-
-                <?php if ($canManageSettings && VenuxModuleManager::isModuleEnabled('password_reset')): ?>
-                <a href="password_reset_settings.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'password_reset_settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('key'); ?>
-                    <span>تنظیمات بازیابی رمز عبور</span>
-                </a>
-                <?php endif; ?>
-
-                <!-- پایش و کتابچه -->
-                <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 pt-3 mb-1 border-t border-[var(--border-subtle)]">پیکربندی و سیستم</span>
-                
-                <?php if ($canManageSettings): ?>
-                <a href="health.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'health.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('health'); ?>
-                    <span>سلامت سرور و پایگاه داده</span>
-                </a>
-                <?php endif; ?>
-
-                <a href="account_security.php" class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)] text-sm">امنیت حساب مدیر</a>
-
-                <a href="api_docs.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-                    <?= getVenuxNavSvg('docs'); ?>
-                    <span>مستندات و کتابچه API</span>
-                </a>
-            </nav>
+            <?php require __DIR__.'/navigation.php'; ?>
         </div>
 
         <!-- فوتر دراور موبایل -->
@@ -356,99 +276,11 @@ function getVenuxNavSvg($key) {
                         <span class="font-extrabold text-sm block leading-tight">Venux</span>
                         <span class="w-2 h-2 rounded-full bg-[var(--status-live)] animate-pulse" title="هسته آنلاین است"></span>
                     </div>
-                    <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core v2.6</span>
+                    <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core <bdi><?= htmlspecialchars(substr(coreReleaseId(),0,8)) ?></bdi></span>
                 </div>
             </div>
 
-            <!-- بخش ۱: منوی اصلی هسته -->
-            <div>
-                <span class="text-[10px] font-bold text-[var(--text-muted)] tracking-wider block px-3 mb-2">هسته مرکزی</span>
-                <nav class="space-y-1 text-xs font-semibold">
-                    <a href="index.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'index.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('dashboard'); ?>
-                        <span>داشبورد مرکزی</span>
-                    </a>
-
-                    <?php if (hasAdminPermission('users.view')): ?>
-                    <a href="users.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'users.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('users'); ?>
-                        <span>مدیریت کاربران</span>
-                    </a>
-                    <?php endif; ?>
-
-                    <?php if (hasAdminPermission('finance.view')): ?>
-                    <a href="finance.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'finance.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('finance'); ?>
-                        <span>میز مالی و کیف پول</span>
-                    </a>
-                    <?php endif; ?>
-
-                    <?php if (hasAdminPermission('admins.view')): ?>
-                    <a href="admins.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'admins.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('admins'); ?>
-                        <span>مدیریت مدیران و نقش‌ها</span>
-                    </a>
-                    <?php endif; ?>
-                </nav>
-            </div>
-
-            <!-- بخش ۲: ماژول‌ها و درگاه‌ها -->
-            <div>
-                <span class="text-[10px] font-bold text-[var(--text-muted)] tracking-wider block px-3 mb-2">ماژول‌ها و افزونه‌ها</span>
-                <nav class="space-y-1 text-xs font-semibold">
-                    <?php if ($canManageSettings): ?>
-                    <a href="modules.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'modules.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('modules'); ?>
-                        <span>مدیریت ماژول‌ها</span>
-                    </a>
-                    <?php endif; ?>
-
-                    <?php if (hasAdminPermission('finance.view')): ?>
-                    <a href="invoices.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'invoices.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('invoices'); ?>
-                        <span>فاکتورها و پرداخت‌ها</span>
-                    </a>
-                    <?php endif; ?>
-                    <?php if ($showGatewaySettings): ?>
-                    <a href="settings.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('settings'); ?>
-                        <span>تنظیمات درگاه زرین‌پال</span>
-                    </a>
-                    <?php endif; ?>
-
-                    <?php if ($showSms): ?>
-                    <a href="sms.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'sms.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('sms'); ?>
-                        <span>پیامک و اطلاع‌رسانی</span>
-                    </a>
-                    <?php endif; ?>
-
-                    <?php if ($canManageSettings && VenuxModuleManager::isModuleEnabled('password_reset')): ?>
-                    <a href="password_reset_settings.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'password_reset_settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('key'); ?>
-                        <span>تنظیمات بازیابی رمز</span>
-                    </a>
-                    <?php endif; ?>
-                </nav>
-            </div>
-
-            <!-- بخش ۳: پایش سرور و سیستم -->
-            <div>
-                <span class="text-[10px] font-bold text-[var(--text-muted)] tracking-wider block px-3 mb-2">سیستم و زیرساخت</span>
-                <nav class="space-y-1 text-xs font-semibold">
-                    <?php if ($canManageSettings): ?>
-                    <a href="health.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'health.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('health'); ?>
-                        <span>وضعیت سلامت سرور</span>
-                    </a>
-                    <?php endif; ?>
-                    <a href="account_security.php" class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)] text-sm">امنیت حساب مدیر</a>
-                    <a href="api_docs.php" class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors'; ?>">
-                        <?= getVenuxNavSvg('docs'); ?>
-                        <span>مستندات و کتابچه API</span>
-                    </a>
-                </nav>
-            </div>
+            <?php require __DIR__.'/navigation.php'; ?>
 
         </div>
 
@@ -493,11 +325,17 @@ function getVenuxNavSvg($key) {
             <!-- سمت چپ: اکشن‌ها، تغییر تم و دکمه خروج -->
             <div class="flex items-center gap-2 sm:gap-3">
                 
+                <button id="vn-search-open" hidden type="button" aria-label="جست‌وجوی سراسری" aria-keyshortcuts="Control+k Meta+k">جست‌وجو <kbd>Ctrl K</kbd></button>
                 <!-- پایش وضعیت بلادرنگ -->
                 <?php if ($canManageSettings): ?>
-                <a href="health.php" class="px-3 py-1 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 font-bold text-xs hidden md:flex items-center gap-1.5 transition-colors" title="مشاهده وضعیت سلامت زیرساخت و سرور">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>سیستم پایدار</span>
+                <?php
+                try {
+                    $heartbeat = $pdo->query("SELECT outcome='ok' AND started_at>NOW()-INTERVAL 15 MINUTE AND release_id=" .
+                        $pdo->quote(coreReleaseId()) . " FROM core_operation_runs ORDER BY id DESC LIMIT 1")->fetchColumn();
+                } catch (Throwable) { $heartbeat=false; }
+                ?>
+                <a href="health.php" class="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full font-bold text-xs <?= $heartbeat?'text-emerald-600':'vn-warning' ?>">
+                    <?= $heartbeat?'آخرین پردازش موفق':'بررسی پردازش‌ها' ?>
                 </a>
                 <?php endif; ?>
 
@@ -527,6 +365,12 @@ function getVenuxNavSvg($key) {
         </header>
 
         <!-- کانتینر محتوای صفحات -->
+        <dialog id="vn-search" aria-labelledby="vn-search-title">
+            <form method="dialog" class="vn-row"><h2 id="vn-search-title">دسترسی سریع</h2><button aria-label="بستن">×</button></form>
+            <input class="vn-field" aria-label="جست‌وجو در پنل" type="search" placeholder="نام صفحه، کاربر یا فاکتور…" autocomplete="off">
+            <ul></ul>
+        </dialog>
+        <script defer src="/assets/js/core-search.js"></script>
         <main id="main-content" tabindex="-1" class="flex-1 p-4 sm:p-8 space-y-6 max-w-7xl w-full mx-auto">
 
             <?php if (!empty($displaySuccess)): ?>

@@ -4,6 +4,8 @@ if (!defined('VENUX_CORE')) {
     exit;
 }
 
+require_once __DIR__.'/../includes/telemetry.php';
+
 function readControlData(string $source, callable $read): mixed
 {
     try {
@@ -11,9 +13,8 @@ function readControlData(string $source, callable $read): mixed
         $_SESSION['control_data_read'][$source] = time();
         return $data;
     } catch (Throwable $e) {
-        $reference = bin2hex(random_bytes(6));
+        $reference = coreIncident(getDBConnection(),'control.'.$source,$e);
         $GLOBALS['controlDataErrors'][$source] = $reference;
-        error_log("Control data {$source} [{$reference}]: " . $e->getMessage());
         return null;
     }
 }

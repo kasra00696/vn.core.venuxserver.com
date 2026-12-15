@@ -33,6 +33,7 @@ function issueInvoice(
             FROM invoice_integrations m JOIN invoices i ON i.id = m.invoice_id WHERE m.request_key = ?');
         $stmt->execute([$requestKey]);
         $invoice = $stmt->fetch();
+        $reused = (bool)$invoice;
         if ($invoice && !hash_equals($invoice['request_hash'], $requestHash)) {
             return [409, ['success' => false, 'message' => 'این کلید قبلاً با اطلاعات دیگری ثبت شده است.']];
         }
@@ -62,7 +63,7 @@ function issueInvoice(
             $invoice = findInvoice($pdo, $number);
         }
 
-        if (empty($invoice['authority'])) {
+        if (empty($invoice['authority']) && $invoice['status'] === 'pending') {
             $number = $invoice['invoice_num'];
             $invoiceId = (int)$invoice['id'];
             $result = requestZarinPalPayment($invoice['merchant_id'], $amount, $description,
@@ -77,9 +78,11 @@ function issueInvoice(
                 WHERE id = ? AND authority IS NULL")->execute([$result['authority'], $invoiceId]);
             recordInvoiceEvent($pdo, $invoiceId, 'issued');
             $pdo->commit();
-            $invoice = findInvoice($pdo, $number);
         }
 
+        $invoice = findInvoice($pdo, $invoice['invoice_num']);
+        $status = invoiceStatus($invoice);
+        $payable = $status === 'pending' && !empty($invoice['authority']);
         $invoiceUrl = $base . '/pay.php?invoice=' . rawurlencode($invoice['invoice_num']);
         return [200, [
             'success' => true,
@@ -88,10 +91,14 @@ function issueInvoice(
             'amount_irr' => (int)$invoice['amount_irr'],
             'amount_toman' => intdiv((int)$invoice['amount_irr'], 10),
             'expires_at' => $invoice['expires_at'],
-            'time_limit_seconds' => 600,
-            'payment_url' => $invoiceUrl,
+            'status' => $status,
+            'reused' => $reused,
+            'payable' => $payable,
+            'remaining_seconds' => $payable ? (int)$invoice['remaining_seconds'] : 0,
+            'time_limit_seconds' => $payable ? (int)$invoice['remaining_seconds'] : 0,
+            'payment_url' => $payable ? $invoiceUrl : null,
             'invoice_url' => $invoiceUrl,
-            'zaringate_url' => $invoiceUrl . '&gateway=zaringate',
+            'zaringate_url' => $payable ? $invoiceUrl . '&gateway=zaringate' : null,
         ]];
     } finally {
         if ($pdo->inTransaction()) {

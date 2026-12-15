@@ -52,6 +52,10 @@ $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 
 try {
+    if (is_string($action) && preg_match('/^wallet_(reserve|capture|release|refund|deduct)$/D',$action,$match)) {
+        require_once __DIR__ . '/../includes/wallet_orders.php';
+        coreWalletRequest($pdo,$match[1],$input);
+    }
     if ($action === 'create') {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Allow: POST');
@@ -65,6 +69,7 @@ try {
             apiError(503, 'صدور فاکتور موقتاً غیرفعال است.');
         }
         [$status, $response] = createInvoice($pdo, $client, $input);
+        if ($status===200) coreClientSeen($pdo,$client['id']);
         apiResponse($status, $response);
     }
 
@@ -113,6 +118,6 @@ try {
         'verification_status' => $events->fetchColumn() ?: null,
     ]);
 } catch (Throwable $e) {
-    error_log('Invoice API: ' . $e->getMessage());
+    coreIncident($pdo,'invoice.api',$e);
     apiError(503, 'سرویس فاکتور موقتاً در دسترس نیست.');
 }

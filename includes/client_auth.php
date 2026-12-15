@@ -13,6 +13,7 @@ require_once __DIR__ . '/integrations.php';
 require_once __DIR__ . '/sso.php';
 require_once __DIR__ . '/browser_sessions.php';
 require_once __DIR__ . '/auth_limits.php';
+require_once __DIR__ . '/identity.php';
 
 /**
  * استخراج دقیق و جامع تمام اطلاعات کلاینت، مرورگر، سیستم‌عامل و دیوایس کاربر
@@ -178,7 +179,7 @@ function findUserByLoginIdentifier(PDO $pdo, string $identifier): ?array
     return count($users) === 1 ? $users[0] : null;
 }
 
-function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool $issueToken = true): array
+function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool $issueToken = true, mixed $otp = null): array
 {
     $identifier = trim($identifier);
     if (empty($identifier) || empty($password)) {
@@ -214,6 +215,10 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
         $currentHash = $account->fetchColumn();
         if ($currentHash === false || !hash_equals($hash, $currentHash)) {
             return $failure;
+        }
+        $factor = coreUserFactor($pdo,$userId);
+        if ($factor && !coreAcceptFactor($pdo,$userId,$factor,$otp)) {
+            return ['success'=>false,'error_code'=>'OTP_REQUIRED','message'=>'کد تازهٔ برنامهٔ ورود دومرحله‌ای را وارد کنید.'];
         }
         clearCoreAttempts($pdo, 'client-login', $identity);
         logUserActivity($pdo, $userId, 'login', 'success', 'ورود موفقیت‌آمیز به سامانه یکپارچه ونوکس');
@@ -263,8 +268,8 @@ function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?
         return ['success' => false, 'message' => 'نام کاربری و رمز عبور الزامی هستند.'];
     }
 
-    if (!is_string($password) || strlen($password) < 6 || strlen($password) > 72 || str_contains($password, "\0")) {
-        return ['success' => false, 'message' => 'رمز عبور باید بین ۶ تا ۷۲ بایت باشد.'];
+    if (!coreValidPassword($password)) {
+        return ['success' => false, 'message' => 'رمز عبور باید حداقل ۶ نویسه و حداکثر ۷۲ بایت باشد.'];
     }
 
     if (empty($phone) && empty($email)) {

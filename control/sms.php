@@ -370,7 +370,7 @@ if ($canManageSms && $targetUserId > 0) {
                 <label class="block font-bold text-[var(--text-secondary)] mb-1">کلید دسترسی وب‌سرویس (API Key) *</label>
                 <input 
                     type="password" 
-                    name="kavenegar_api_key" 
+                    aria-label="کلید کاوه‌نگار" name="kavenegar_api_key"
                     class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" 
                     autocomplete="new-password"
                     placeholder="<?= $apiKey !== '' ? 'برای حفظ کلید فعلی خالی بگذارید' : 'کلید را از پنل کاوه‌نگار وارد کنید'; ?>"
@@ -386,7 +386,7 @@ if ($canManageSms && $targetUserId > 0) {
                     <input 
                         type="text" 
                         id="kavenegar_sender"
-                        name="kavenegar_sender"
+                        aria-label="خط ارسال" name="kavenegar_sender"
                         class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" 
                         value="<?= htmlspecialchars($senderLine); ?>" 
                         aria-describedby="kavenegar_sender_hint"
@@ -400,7 +400,7 @@ if ($canManageSms && $targetUserId > 0) {
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">نام الگوی اعتبارسنجی (Lookup)</label>
                     <input 
                         type="text" 
-                        name="kavenegar_otp_template" 
+                        aria-label="قالب کد تأیید" name="kavenegar_otp_template"
                         class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" 
                         value="<?= htmlspecialchars($otpTemplate); ?>" 
                         placeholder="verify" 
@@ -445,11 +445,11 @@ if ($canManageSms && $targetUserId > 0) {
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل تست</label>
-                        <input type="text" name="test_receptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="09121234567" dir="ltr" required>
+                        <input type="text" aria-label="شماره آزمایش" name="test_receptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="09121234567" dir="ltr" required>
                     </div>
                     <div>
                         <label class="block font-bold text-[var(--text-secondary)] mb-1">متن تست</label>
-                        <input type="text" name="test_text" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="تست اتصال موفقیت‌آمیز ونوکس به کاوه‌نگار">
+                        <input type="text" aria-label="متن آزمایش" name="test_text" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="تست اتصال موفقیت‌آمیز ونوکس به کاوه‌نگار">
                     </div>
                 </div>
                 <button type="submit" class="w-full py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-bold hover:border-[var(--accent-vivid)]" <?= (!$canManageSms || empty($apiKey)) ? 'disabled' : ''; ?>>
@@ -491,27 +491,27 @@ if ($canManageSms && $targetUserId > 0) {
 
                 <div>
                     <label for="manualReceptor" class="block font-bold text-[var(--text-secondary)] mb-1">شماره موبایل گیرنده *</label>
-                    <input type="text" name="manual_receptor" id="manualReceptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($prefillRecipient['phone'] ?? ''); ?>" placeholder="09121234567" dir="ltr" required>
+                    <input type="text" aria-label="گیرنده پیام" name="manual_receptor" id="manualReceptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($prefillRecipient['phone'] ?? ''); ?>" placeholder="09121234567" dir="ltr" required>
                 </div>
 
                 <div id="simpleSendFields">
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">متن پیامک *</label>
-                    <textarea name="simple_message" rows="2" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="متن پیامک خود را بنویسید..."></textarea>
+                    <textarea aria-label="متن پیام" name="simple_message" rows="2" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="متن پیامک خود را بنویسید..."></textarea>
                 </div>
 
                 <div id="lookupSendFields" class="hidden space-y-2">
                     <div>
                         <label class="block font-bold text-[var(--text-secondary)] mb-1">نام الگو (Template Name) *</label>
-                        <input type="text" name="lookup_template" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" value="<?= htmlspecialchars($otpTemplate); ?>" dir="ltr">
+                        <input type="text" aria-label="قالب پیام" name="lookup_template" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" value="<?= htmlspecialchars($otpTemplate); ?>" dir="ltr">
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label class="block font-bold text-[var(--text-secondary)] mb-1">پارامتر اول (%token) *</label>
-                            <input type="text" name="lookup_token1" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" placeholder="مثلاً: 123456" dir="ltr">
+                            <input type="text" aria-label="متغیر اول" name="lookup_token1" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" placeholder="مثلاً: 123456" dir="ltr">
                         </div>
                         <div>
                             <label class="block font-bold text-[var(--text-secondary)] mb-1">پارامتر دوم (%token2)</label>
-                            <input type="text" name="lookup_token2" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" placeholder="مثلاً: ونوکس" dir="ltr">
+                            <input type="text" aria-label="متغیر دوم" name="lookup_token2" class="w-full p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs" placeholder="مثلاً: ونوکس" dir="ltr">
                         </div>
                     </div>
                 </div>

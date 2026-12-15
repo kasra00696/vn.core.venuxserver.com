@@ -4,6 +4,7 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
+if (!defined('VENUX_CORE')) define('VENUX_CORE',true);
 
 $command = $argv[1] ?? '';
 if (!in_array($command, ['apply', 'check'], true)) {

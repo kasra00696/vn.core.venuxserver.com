@@ -307,6 +307,7 @@ if (!$isSystemLocked)            $healthScore -= 10;
 $healthScore = max(0, min(100, $healthScore));
 if ($orphanWalletsCount === null || !$dbMetadataAvailable) $healthScore = null;
 require_once __DIR__ . '/layout_header.php';
+require __DIR__.'/operations_panel.php';
 ?>
 
 <!-- اعلان موفقیت -->

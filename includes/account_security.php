@@ -84,10 +84,12 @@ function coreAccountWrite(PDO $pdo, array $user, array $data): string
             throw new DomainException('رمز فعلی نادرست است.');
         }
 
+        if (in_array($action,['enable_factor','disable_factor'],true)) {
+            return coreChangeFactor($pdo,$id,$hash,$data);
+        }
         if ($action === 'change_password') {
             $newPassword = $data['new_password'] ?? '';
-            if (!is_string($newPassword) || strlen($newPassword) < 6 || strlen($newPassword) > 72
-                || str_contains($newPassword, "\0") || $newPassword !== ($data['repeat_password'] ?? null)) {
+            if (!coreValidPassword($newPassword) || $newPassword !== ($data['repeat_password'] ?? null)) {
                 throw new DomainException('رمز جدید و تکرار آن را بررسی کنید.');
             }
             $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($newPassword, PASSWORD_BCRYPT), $id]);

@@ -1,5 +1,11 @@
 <?php
 
+function coreReleaseId(): string
+{
+    $file = dirname(__DIR__) . '/config/release.php';
+    return is_file($file) ? (require $file)['commit'] : 'local';
+}
+
 function coreSchemaFiles(): array
 {
     $root = dirname(__DIR__);
@@ -11,6 +17,12 @@ function corePendingMigrations(PDO $pdo, bool $allowNewer = false): array
     $files = [];
     foreach (coreSchemaFiles() as $path) {
         $files[basename($path)] = $path;
+    }
+    $manifest = dirname(__DIR__) . '/config/release.php';
+    $checksums = [];
+    if (is_file($manifest)) {
+        $checksums = (require $manifest)['checksums'];
+        $files = $checksums;
     }
     $table = $pdo->query("SELECT COUNT(*) FROM information_schema.tables
         WHERE table_schema = DATABASE() AND table_name = 'schema_migrations'")->fetchColumn();
@@ -26,7 +38,7 @@ function corePendingMigrations(PDO $pdo, bool $allowNewer = false): array
             && $latest !== 'database.sql' && strcmp($version, $latest) > 0) {
             continue;
         }
-        if (!isset($files[$version]) || !hash_equals($row['checksum'], coreSchemaChecksum(file_get_contents($files[$version])))) {
+        if (!isset($files[$version]) || !hash_equals($row['checksum'], ($checksums[$version] ?? coreSchemaChecksum(file_get_contents($files[$version]))))) {
             throw new RuntimeException("Schema migration differs from this release: {$version}");
         }
         unset($files[$version]);
@@ -41,6 +53,7 @@ function coreSchemaChecksum(string $sql): string
 
 function applyCoreMigrations(PDO $pdo): void
 {
+    if (is_file(dirname(__DIR__) . '/config/release.php')) throw new RuntimeException('Apply migrations from checkout only.');
     $lockName = hash('sha256', 'venux-schema:' . $pdo->query('SELECT DATABASE()')->fetchColumn());
     $lock = $pdo->prepare('SELECT GET_LOCK(?, 10)');
     $lock->execute([$lockName]);

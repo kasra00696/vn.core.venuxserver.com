@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canManageUsers) {
 
     if ($action === 'change_password') {
         $newPass = $_POST['new_password'] ?? '';
-        if (is_string($newPass) && strlen($newPass) >= 6 && strlen($newPass) <= 72 && !str_contains($newPass, "\0")) {
+        if (coreValidPassword($newPass)) {
             try {
                 $pdo->beginTransaction();
                 $hash = password_hash($newPass, PASSWORD_BCRYPT);
@@ -380,35 +380,37 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
             <form method="POST" action="user_detail.php?id=<?= $user['id']; ?>" autocomplete="off" class="space-y-3 text-xs">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="update_profile">
+                <?php if (!$canManageUsers): ?><p>فقط مشاهده</p><?php endif; ?>
+                <fieldset class="space-y-3" <?= $canManageUsers ? '' : 'disabled' ?>>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">نام و نام خانوادگی نمایشی</label>
-                    <input type="text" name="display_name" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['display_name'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="text" aria-label="نام نمایشی" name="display_name" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['display_name'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">شماره تماس</label>
-                    <input type="text" name="phone" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="text" aria-label="شماره تماس" name="phone" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">آدرس ایمیل</label>
-                    <input type="email" name="email" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['email'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="email" aria-label="ایمیل" name="email" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['email'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">کد ملی</label>
-                    <input type="text" name="national_id" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['national_id'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="text" aria-label="کد ملی" name="national_id" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['national_id'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
                 </div>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">آدرس پستی احرازشده</label>
-                    <textarea name="address" rows="2" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]"><?= htmlspecialchars($user['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
+                    <textarea aria-label="نشانی" name="address" rows="2" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]"><?= htmlspecialchars($user['address'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
                 </div>
 
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">وضعیت حساب کاربری</label>
-                    <select name="status" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]">
+                    <select aria-label="وضعیت حساب" name="status" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]">
                         <option value="active" <?= $user['status'] === 'active' ? 'selected' : ''; ?>>فعال (Active)</option>
                         <option value="suspended" <?= $user['status'] === 'suspended' ? 'selected' : ''; ?>>معلق (Suspended)</option>
                         <option value="banned" <?= $user['status'] === 'banned' ? 'selected' : ''; ?>>مسدود کامل (Banned)</option>
@@ -420,7 +422,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
                         <input type="checkbox" name="is_verified" value="1" <?= $user['is_verified'] ? 'checked' : ''; ?> class="rounded">
                         <span>تایید هویت رسمی (Verified User)</span>
                     </label>
-                </div>
+                </div></fieldset>
 
                 <?php if ($canManageUsers): ?>
                     <button type="submit" class="w-full py-2.5 rounded-xl bg-[var(--accent-vivid)] text-white text-xs font-bold hover:opacity-90">
@@ -441,7 +443,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
                 <input type="hidden" name="action" value="change_password">
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">رمز عبور جدید</label>
-                    <input type="password" name="new_password" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]" placeholder="حداقل ۶ کاراکتر" required>
+                    <input type="password" aria-label="رمز جدید" name="new_password" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]" placeholder="حداقل ۶ کاراکتر" required>
                 </div>
                 <button type="submit" class="w-full py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-bold hover:bg-[var(--border-subtle)]">
                     ثبت رمز جدید ←

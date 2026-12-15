@@ -22,6 +22,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
 
     <link rel="stylesheet" href="/assets/css/tailwind.css">
     <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="bg-[var(--bg-base)] text-[var(--text-primary)] min-h-screen flex flex-col justify-between font-sans selection:bg-blue-500/20 transition-colors duration-300 p-4 sm:p-6">
 
@@ -154,6 +155,9 @@ require __DIR__ . '/../../../includes/public_theme.php';
                         </div>
                     </div>
 
+                    <label class="block text-xs">کد برنامهٔ ورود دومرحله‌ای (در صورت فعال بودن)
+                        <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" class="vn-field">
+                    </label>
                     <button type="submit" class="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 active:scale-95 transition">
                         <span><?= $continueToWallet ? 'ورود و ادامهٔ شارژ' : 'ورود به سامانه یکپارچه' ?></span>
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>

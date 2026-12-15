@@ -11,6 +11,7 @@ $currentPage = 'invoices.php';
 
 require_once __DIR__ . '/../includes/auth.php';
 requireAdminPermission('finance.view');
+require_once __DIR__.'/../includes/invoice_payment.php';
 require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/data_status.php';
 require_once __DIR__ . '/../includes/display.php';
@@ -35,22 +36,12 @@ $whereClauses = [];
 $params = [];
 
 $statusFilter = in_array($statusFilter, ['pending', 'expired', 'paid', 'failed', 'canceled', 'review'], true) ? $statusFilter : '';
-if ($statusFilter === 'review') {
-    $whereClauses[] = "i.status = 'pending' AND i.authority IS NOT NULL AND (
-        i.expires_at <= NOW() OR EXISTS (SELECT 1 FROM invoice_events e
-            WHERE e.invoice_id = i.id AND e.event IN ('gateway_unavailable','gateway_review','not_confirmed')))";
-} elseif ($statusFilter === 'expired') {
-    $whereClauses[] = "(i.status = 'expired' OR (i.status = 'pending' AND i.expires_at <= NOW() AND i.authority IS NOT NULL))";
-} elseif ($statusFilter === 'pending') {
-    $whereClauses[] = "i.status = 'pending' AND i.expires_at > NOW() AND i.authority IS NOT NULL";
-} elseif ($statusFilter === 'failed') {
-    $whereClauses[] = "(i.status = 'failed' OR (i.status = 'pending' AND i.authority IS NULL))";
-} elseif ($statusFilter !== '') {
-    $whereClauses[] = "i.status = ?";
-    $params[] = $statusFilter;
-}
+if ($statusFilter !== '') $whereClauses[] = coreInvoiceFilter($statusFilter);
 
-if (!empty($search)) {
+if (preg_match('/^INV-[a-f0-9]{32}$/Di',$search)) {
+    $whereClauses[] = 'i.invoice_num = ?';
+    $params[] = $search;
+} elseif (!empty($search)) {
     $whereClauses[] = "(i.invoice_num LIKE ? OR i.authority LIKE ? OR i.payment_ref_id LIKE ? OR u.username LIKE ?)";
     $term = "%{$search}%";
     $params[] = $term;
@@ -204,7 +195,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
             <div class="relative flex-1">
                 <input 
                     type="text" 
-                    name="q" 
+                    aria-label="جست‌وجوی فاکتور" name="q"
                     placeholder="جستجو با فاکتور، کد پیگیری، کاربر..." 
                     value="<?= htmlspecialchars($search); ?>"
                     class="w-full text-xs py-2 pr-9 pl-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-vivid)] text-[var(--text-primary)]"

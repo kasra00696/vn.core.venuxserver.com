@@ -6,7 +6,7 @@ if (!defined('VENUX_CORE')) {
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $status = $invoice ? invoiceStatus($invoice) : '';
 $invoiceStatuses = ['pending' => 'در انتظار', 'paid' => 'پرداخت‌شده', 'expired' => 'مهلت پرداخت پایان یافته', 'failed' => 'ناموفق', 'canceled' => 'لغوشده'];
-$transactionTypes = ['gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'manual_deposit' => 'افزایش موجودی', 'manual_withdrawal' => 'کاهش موجودی'];
+$transactionTypes = ['service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'manual_deposit' => 'افزایش موجودی', 'manual_withdrawal' => 'کاهش موجودی'];
 require __DIR__ . '/../../../includes/public_theme.php';
 ?>
 <!doctype html>
@@ -54,6 +54,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
         .js-wallet-copy[hidden] { display: none; }
         .wallet-history small { display: block; color: var(--text-secondary); margin-top: 5px; }
     </style>
+    <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body class="wallet-page">
 <main class="wallet-shell">
@@ -64,7 +65,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             <button type="button" class="btn-theme-toggle wallet-theme" aria-label="تغییر تم"><?= getVenuxThemeToggleSvg($isDarkTheme) ?></button>
         </div>
     </nav>
-    <header class="wallet-header">
+    <header class="wallet-header vn-identity">
         <h1><?= $invoice ? 'رسید و وضعیت شارژ' : 'کیف پول ونوکس' ?></h1>
         <?php if ($user): ?>
             <p>موجودی قابل استفاده</p>
@@ -72,6 +73,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             <strong class="wallet-balance"><?= $escape(coreToman($balance)) ?></strong>
             <?php endif; ?>
         <?php endif; ?>
+        <?php if (!empty($reserved)): ?><p>رزرو سفارش‌ها <?= $escape(coreToman($reserved)) ?></p><?php endif; ?>
     </header>
     <section class="wallet-panel" aria-label="پرداخت و رسید شارژ">
         <?php if ($error !== ''): ?>
@@ -146,7 +148,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                 <label>تا تاریخ <input type="date" name="through" value="<?= $escape($historyThrough) ?>"></label>
                 <label>نوع تراکنش <select name="type">
                     <option value="">همه</option>
-                    <?php foreach (['gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'market_purchase' => 'خرید مارکت', 'admin_adjustment' => 'اصلاح دستی'] as $value => $label): ?>
+                    <?php foreach (['service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'market_purchase' => 'خرید مارکت', 'admin_adjustment' => 'اصلاح دستی'] as $value => $label): ?>
                         <option value="<?= $value ?>" <?= $historyType === $value ? 'selected' : '' ?>><?= $escape($label) ?></option>
                     <?php endforeach; ?>
                 </select></label>
@@ -167,7 +169,11 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     <ul>
                         <?php foreach ($transactions as $transaction): ?>
                             <li>
-                                <strong><?= $escape(coreToman((int)$transaction['amount'])) ?></strong>
+                                <strong><?= $escape(coreToman((int)($transaction['paid_amount'] ?? $transaction['amount']))) ?></strong>
+                                <small><bdi><?= $escape($transaction['service_source']) ?></bdi>
+                                    · تغییر موجودی <?= $escape(coreToman((int)$transaction['amount'])) ?>
+                                    <?php if ($transaction['reference_id']): ?> · <bdi><?= $escape($transaction['reference_id']) ?></bdi><?php endif; ?>
+                                </small>
                                 <span><?= $escape($transaction['type'] === 'admin_adjustment'
                                     ? ($transaction['amount'] < 0 ? 'کاهش دستی موجودی' : 'افزایش دستی موجودی')
                                     : ($transactionTypes[$transaction['type']] ?? 'تراکنش کیف پول')) ?></span>

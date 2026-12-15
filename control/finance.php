@@ -64,6 +64,7 @@ $totals = readControlData('finance-totals', static function () use ($pdo): array
     $ledger = $pdo->query("SELECT COUNT(*) AS entries,
         COALESCE(SUM(CASE WHEN type = 'gateway_deposit' THEN amount ELSE 0 END), 0) AS deposits,
         COALESCE(SUM(CASE WHEN amount < 0 AND type IN ('service_purchase','market_purchase') THEN -amount ELSE 0 END), 0) AS purchases,
+        COALESCE(SUM(CASE WHEN type = 'service_refund' THEN amount ELSE 0 END), 0) AS refunds,
         COALESCE(SUM(CASE WHEN type = 'admin_adjustment' THEN amount ELSE 0 END), 0) AS adjustments
         FROM wallet_transactions")->fetch();
     return $ledger + ['balance' => $walletTotal, 'orders' => $orders];
@@ -88,7 +89,10 @@ $perPage = 20;
 $whereClauses = ["1=1"];
 $params = [];
 
-if (!empty($search)) {
+if (str_starts_with($search,'#') && strlen($search)>1) {
+    $whereClauses[] = 't.reference_id = ?';
+    $params[] = substr($search,1);
+} elseif (!empty($search)) {
     $whereClauses[] = "(u.username LIKE ? OR t.reference_id LIKE ? OR t.description LIKE ?)";
     $like = "%{$search}%";
     $params = array_merge($params, [$like, $like, $like]);
@@ -269,7 +273,7 @@ require_once __DIR__ . '/layout_header.php';
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">سند مالی ثبت‌شده</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-emerald-600 font-bold">
-            دفترکل تغییرناپذیر (Immutable)
+            وجه برگشتی <?= $totals ? coreToman((int)$totals['refunds']) : '—' ?>
         </div>
     </div>
 
@@ -286,7 +290,7 @@ require_once __DIR__ . '/layout_header.php';
         <div class="relative flex-1 min-w-[260px]">
             <input 
                 type="text" 
-                name="q" 
+                aria-label="جست‌وجو در دفترکل، برای شناسهٔ دقیق از # استفاده کنید" name="q"
                 placeholder="جستجوی کاربر، کد رهگیری، شماره سند..." 
                 value="<?= htmlspecialchars($search); ?>"
                 class="w-full text-xs py-2.5 pr-9 pl-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent-vivid)] text-[var(--text-primary)]"
@@ -294,16 +298,17 @@ require_once __DIR__ . '/layout_header.php';
             <svg class="w-4 h-4 absolute right-3 top-3 text-[var(--text-muted)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         </div>
 
-        <select name="type" onchange="this.form.submit()" class="text-xs py-2.5 px-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none">
+        <select aria-label="نوع تراکنش" name="type" onchange="this.form.submit()" class="text-xs py-2.5 px-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none">
             <option value="all" <?= $filterType === 'all' ? 'selected' : ''; ?>>همه انواع تراکنش</option>
             <option value="gateway_deposit" <?= $filterType === 'gateway_deposit' ? 'selected' : ''; ?>>واریز درگاه بانکی</option>
             <option value="service_purchase" <?= $filterType === 'service_purchase' ? 'selected' : ''; ?>>خرید سرور / سرویس</option>
             <option value="market_purchase" <?= $filterType === 'market_purchase' ? 'selected' : ''; ?>>خرید از مارکت</option>
+            <option value="service_refund" <?= $filterType === 'service_refund' ? 'selected' : ''; ?>>بازگشت وجه</option>
             <option value="admin_adjustment" <?= $filterType === 'admin_adjustment' ? 'selected' : ''; ?>>تنظیم دستی مدیر</option>
             <option value="refund" <?= $filterType === 'refund' ? 'selected' : ''; ?>>استرداد وجه (Refund)</option>
         </select>
 
-        <select name="source" onchange="this.form.submit()" class="text-xs py-2.5 px-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none">
+        <select aria-label="سرویس مبدأ" name="source" onchange="this.form.submit()" class="text-xs py-2.5 px-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none">
             <option value="all" <?= $filterSource === 'all' ? 'selected' : ''; ?>>همه منابع اکوسیستم</option>
             <option value="core" <?= $filterSource === 'core' ? 'selected' : ''; ?>>هسته مرکزی (Core)</option>
             <option value="server" <?= $filterSource === 'server' ? 'selected' : ''; ?>>ونوکس سرور (Server)</option>
@@ -385,6 +390,7 @@ require_once __DIR__ . '/layout_header.php';
                                         'gateway_deposit'  => ['class' => 'bg-emerald-500/10 text-emerald-600', 'label' => 'واریز درگاه'],
                                         'service_purchase' => ['class' => 'bg-blue-500/10 text-blue-600',       'label' => 'خرید سرویس'],
                                         'market_purchase'  => ['class' => 'bg-purple-500/10 text-purple-600',   'label' => 'خرید مارکت'],
+                                        'service_refund' => ['class'=>'bg-emerald-500/10 text-emerald-600','label'=>'بازگشت وجه'],
                                         'admin_adjustment' => ['class' => 'bg-amber-500/10 text-amber-600',     'label' => 'تنظیم دستی'],
                                         'refund'           => ['class' => 'bg-red-500/10 text-red-600',         'label' => 'استرداد']
                                     ][$t['type']] ?? ['class' => 'bg-slate-500/10 text-slate-600', 'label' => $t['type']];
@@ -506,13 +512,13 @@ require_once __DIR__ . '/layout_header.php';
 
                 <div>
                     <label for="adjustmentAmount" class="block font-bold text-[var(--text-secondary)] mb-1">مبلغ به تومان *</label>
-                    <input type="number" name="amount_toman" id="adjustmentAmount" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)] font-mono" placeholder="مثال: 50000" min="100" step="100" required>
+                    <input type="number" aria-label="مبلغ به تومان" name="amount_toman" id="adjustmentAmount" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)] font-mono" placeholder="مثال: 50000" min="100" step="100" required>
                     <span class="text-[10px] text-[var(--text-muted)] mt-1 block">مبلغ را مستقیماً به تومان وارد نمایید.</span>
                 </div>
 
                 <div>
                     <label for="adjustmentReason" class="block font-bold text-[var(--text-secondary)] mb-1">دلیل تغییر موجودی *</label>
-                    <textarea id="adjustmentReason" name="reason" maxlength="500" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" rows="2" placeholder="توضیح کامل جهت ثبت در لاگ و دفترکل مالی..." required></textarea>
+                    <textarea id="adjustmentReason" aria-label="دلیل تغییر" name="reason" maxlength="500" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" rows="2" placeholder="توضیح کامل جهت ثبت در لاگ و دفترکل مالی..." required></textarea>
                 </div>
 
                 <div class="p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)]">

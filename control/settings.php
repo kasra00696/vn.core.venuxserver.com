@@ -9,6 +9,8 @@ define('VENUX_CORE', true);
 $pageTitle = 'تنظیمات درگاه زرین‌پال و سیستم';
 $currentPage = 'settings.php';
 
+require_once __DIR__ . '/../includes/auth.php';
+requireAdminPermission('finance.manage');
 require_once __DIR__ . '/layout_header.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
@@ -34,11 +36,7 @@ if (!isset($pdo) || !$pdo) {
 }
 
 // بررسی دسترسی مدیر
-if (!hasAdminPermission('finance.manage') && ($currentAdmin['role'] ?? '') !== 'super_admin') {
-    echo '<div class="p-6 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-sm">شما مجوز مدیریت تنظیمات مالی و درگاه را ندارید.</div>';
-    require_once __DIR__ . '/layout_footer.php';
-    exit;
-}
+
 
 $successMsg = '';
 $errorMsg   = '';
@@ -213,7 +211,7 @@ try {
                 <div class="relative">
                     <input 
                         type="text" 
-                        name="zarinpal_merchant_id" 
+                        aria-label="شناسه پذیرنده" name="zarinpal_merchant_id"
                         class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 dark:focus:border-cyan-500 transition text-left" 
                         value="<?= htmlspecialchars($merchantId); ?>" 
                         placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" 
@@ -255,12 +253,12 @@ try {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs text-slate-500 dark:text-slate-400 mb-2">نام شرکت / اکوسیستم</label>
-                    <input type="text" name="company_name" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($companyName); ?>">
+                    <input type="text" aria-label="نام شرکت" name="company_name" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($companyName); ?>">
                 </div>
 
                 <div>
                     <label class="block text-xs text-slate-500 dark:text-slate-400 mb-2">ایمیل پشتیبانی مالی</label>
-                    <input type="email" name="support_email" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($supportEmail); ?>">
+                    <input type="email" aria-label="ایمیل پشتیبانی" name="support_email" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($supportEmail); ?>">
                 </div>
             </div>
 

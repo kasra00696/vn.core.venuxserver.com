@@ -15,13 +15,28 @@ function findInvoice(PDO $pdo, string $invoiceNum, string $authority = ''): ?arr
     $lookup = $invoiceNum !== '' ? 'i.invoice_num' : 'i.authority';
     $stmt = $pdo->prepare("
         SELECT i.*, m.payment_kind, m.merchant_id, m.sandbox,
-               (i.expires_at <= NOW()) AS checkout_expired
+               (i.expires_at <= NOW()) AS checkout_expired,
+               GREATEST(0,TIMESTAMPDIFF(SECOND,NOW(),i.expires_at)) AS remaining_seconds
         FROM invoices i LEFT JOIN invoice_integrations m ON m.invoice_id = i.id
         WHERE {$lookup} = ? LIMIT 1
     ");
     $stmt->execute([$invoiceNum !== '' ? $invoiceNum : $authority]);
     $invoice = $stmt->fetch();
     return $invoice ?: null;
+}
+
+function coreInvoiceFilter(string $status): string
+{
+    return match ($status) {
+        'review' => "i.status = 'pending' AND i.authority IS NOT NULL AND (i.expires_at <= NOW() OR EXISTS
+            (SELECT 1 FROM invoice_events e WHERE e.invoice_id=i.id AND e.event IN ('gateway_unavailable','gateway_review','not_confirmed')))",
+        'expired' => "(i.status='expired' OR (i.status='pending' AND i.expires_at<=NOW() AND i.authority IS NOT NULL))",
+        'pending' => "i.status='pending' AND i.expires_at>NOW() AND i.authority IS NOT NULL",
+        'failed' => "(i.status='failed' OR (i.status='pending' AND i.authority IS NULL))",
+        'paid' => "i.status='paid'",
+        'canceled' => "i.status='canceled'",
+        default => throw new InvalidArgumentException("Invalid invoice filter"),
+    };
 }
 
 function invoiceStatus(array $invoice): string

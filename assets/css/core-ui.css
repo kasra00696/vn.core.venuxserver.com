@@ -1,0 +1,43 @@
+/* Shared RTL surfaces, aligned numerals and keyboard focus */
+:root{--vn-line:var(--border-subtle,#94a3b85c);--vn-ink:var(--text-primary,inherit);--vn-action:#03665b}
+.dark{--vn-action:#62decd}
+.vn-panel,.vn-grid,.vn-breakdown,.vn-row{min-width:0;overflow-wrap:anywhere;line-height:1.9;font-size:.83rem}
+.vn-panel{background:var(--bg-card,transparent);color:var(--vn-ink);border:1px solid var(--vn-line);border-inline-start:3px solid var(--vn-action);padding:clamp(1rem,3vw,1.6rem);border-radius:1rem;margin-block:1rem}
+.vn-panel h2{font-weight:850;font-size:1.05rem}
+.vn-panel :is(a,summary){color:var(--vn-action);font-weight:700;cursor:pointer}
+.vn-panel details{padding-block:.65rem;border-top:1px solid var(--vn-line)}
+.vn-panel code{display:block;direction:ltr;user-select:all;letter-spacing:.08em;text-align:center;padding:1rem}
+.vn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem;margin-block:1rem;align-items:end}
+.vn-grid>span,.vn-grid>a{border-radius:.7rem;padding:.8rem;background:var(--bg-surface,#94a3b814)}
+.vn-grid bdi,.vn-grid b{display:block;font-variant-numeric:tabular-nums;font-weight:800;font-size:1rem}
+.vn-row,.vn-breakdown{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.55rem 1rem;padding-block:.75rem}
+.vn-row+.vn-row{border-top:1px solid var(--vn-line)}
+.vn-breakdown{font-size:.72rem;justify-content:flex-start}
+.vn-breakdown bdi{font-weight:800}
+.vn-field,.vn-action{width:100%;min-height:44px;padding:.65rem .85rem;border:1px solid var(--vn-line);border-radius:.75rem;background:transparent;color:inherit}
+.vn-action{background:#03665b;color:white;font-weight:750}
+.vn-warning{color:#b45309}.dark .vn-warning{color:#fbbf24}
+:where(input,textarea,select,button,a,summary):focus-visible{outline:3px solid #0eac9d!important;outline-offset:3px}
+fieldset:disabled :is(input,textarea,select){opacity:.78;cursor:default}
+#main-content :is(input,select,textarea):not([type=checkbox],[type=radio]){max-width:100%}
+@media(max-width:640px){.vn-grid{gap:.65rem}.vn-panel button,main form button[type=submit]{min-height:44px}.vn-row{align-items:flex-start}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+.vn-identity,.wallet-header.vn-identity{background:linear-gradient(112deg,#085f59,#103335 74%);border-radius:1.35rem;color:#f6fffb;padding:1.45rem 1.65rem;overflow-wrap:anywhere;box-shadow:inset 0 1px #ffffff20}
+.vn-identity small{display:block;color:#9be9d7;font:700 .72rem monospace;letter-spacing:.17em;margin-bottom:.6rem;text-align:right}
+.wallet-header.vn-identity :is(h1,p,strong){color:inherit}
+.vn-identity a{color:#bcfae9;border-bottom:1px solid #bcfae956}
+#vn-search-open{font-size:.75rem;padding:.65rem;border-radius:.75rem;border:1px solid var(--vn-line);color:var(--vn-ink)}
+#vn-search-open kbd{font-size:.65rem;direction:ltr;display:inline-block;margin-inline:.25rem}
+#vn-search{margin:auto;padding:1.25rem;width:min(92vw,32rem);border:1px solid var(--vn-line);color:var(--text-primary);background:var(--bg-card);border-radius:1rem}
+#vn-search::backdrop{background:#07191899;backdrop-filter:blur(4px)}
+#vn-search ul{margin-block:1rem;max-height:47vh;overflow:auto;padding:.3rem}
+#vn-search li a{display:block;border-radius:.5rem;padding:.7rem;overflow-wrap:anywhere;font-size:.86rem}
+#vn-search li a:is(:hover,:focus){background:var(--bg-surface);color:var(--vn-action)}
+#vn-search button{font-size:1.4rem;min-width:2rem}
+#main-content table th{font-weight:750;line-height:1.8}
+#main-content table tbody tr:focus-within{background:color-mix(in srgb,var(--vn-action) 6%,transparent)}
+#main-content table bdi{font-variant-numeric:tabular-nums}
+main>div.backdrop-blur-2xl{box-shadow:0 16px 50px #122e3312;border-block-start:3px solid var(--vn-action)}
+main>div.backdrop-blur-2xl input:focus{border-color:var(--vn-action)}
+@media(max-width:640px){#vn-search-open kbd{display:none}#vn-search-open{padding:.35rem;font-size:.68rem}main>div.backdrop-blur-2xl{padding:1.25rem}}

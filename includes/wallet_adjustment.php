@@ -28,7 +28,7 @@ function adjustWalletBalance(PDO $pdo, array $admin, int $userId, int $delta, st
             $pdo->prepare('INSERT INTO wallets (user_id, balance_irr) VALUES (?, 0)
                 ON DUPLICATE KEY UPDATE user_id = user_id')->execute([$userId]);
         }
-        $lookup = $pdo->prepare('SELECT id, balance_irr FROM wallets WHERE user_id = ? FOR UPDATE');
+        $lookup = $pdo->prepare('SELECT id, balance_irr, locked_balance_irr FROM wallets WHERE user_id = ? FOR UPDATE');
         $lookup->execute([$userId]);
         $wallet = $lookup->fetch();
         if (!$wallet) {
@@ -41,7 +41,7 @@ function adjustWalletBalance(PDO $pdo, array $admin, int $userId, int $delta, st
         if ($balance !== $expectedBalance) {
             return ['err' => 'balance_changed', 'wallet_user_id' => $userId];
         }
-        if ($delta < 0 && $balance < -$delta) {
+        if ($delta < 0 && $balance - (int)$wallet['locked_balance_irr'] < -$delta) {
             return ['err' => 'insufficient_funds'];
         }
         if ($delta > 0 && $balance > PHP_INT_MAX - $delta) {

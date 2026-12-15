@@ -1,0 +1,103 @@
+openapi: 3.0.3
+info:
+  title: Venux Core wallet and browser sign-in
+  version: 1.0.0
+servers:
+  - url: https://core.venuxserver.com
+paths:
+  /api/invoices.php:
+    post:
+      summary: Issue or check an invoice, or change a wallet order
+      security:
+        - Service: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [create, status, verify, wallet_reserve, wallet_capture, wallet_release, wallet_deduct, wallet_refund]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/WalletOrder'
+                - type: object
+                  required: [amount_irr, callback_url]
+                  properties:
+                    amount_irr: {type: integer, minimum: 10000, multipleOf: 10}
+                    callback_url: {type: string, format: uri}
+                    client_order_id: {type: string}
+                    idempotency_key: {type: string}
+                    payment_kind: {type: string, enum: [order, wallet_topup]}
+                    user_token: {type: string}
+                - type: object
+                  required: [invoice_num]
+                  properties:
+                    invoice_num: {type: string}
+      responses:
+        '200':
+          description: Current invoice or wallet order state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  status: {type: string}
+                  payment_url: {type: string, nullable: true}
+                  remaining_seconds: {type: integer}
+                  payable: {type: boolean}
+                  reused: {type: boolean}
+                  balance_irr: {type: integer}
+                  locked_balance_irr: {type: integer}
+        '409': {description: Order state, balance or idempotency conflict}
+        default: {description: Invalid request, authorization failure or provider failure}
+  /api/auth.php:
+    post:
+      summary: Sign in or exchange a PKCE code
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: {type: string, enum: [login, exchange_code]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [identifier, password]
+                  properties:
+                    identifier: {type: string}
+                    password: {type: string, format: password}
+                    otp: {type: string}
+                - type: object
+                  required: [code, client_id, redirect_uri, code_verifier]
+                  properties:
+                    code: {type: string}
+                    client_id: {type: string}
+                    redirect_uri: {type: string, format: uri}
+                    code_verifier: {type: string}
+      responses:
+        '200': {description: User token issued}
+        default: {description: Login or exchange failed}
+components:
+  securitySchemes:
+    Service:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Service client_id followed by a colon and the service key
+  schemas:
+    WalletOrder:
+      type: object
+      required: [client_order_id, user_id, amount_irr]
+      properties:
+        client_order_id: {type: string, maxLength: 64}
+        user_id: {type: integer, minimum: 1}
+        amount_irr: {type: integer, minimum: 10, multipleOf: 10}
+        token: {type: string, description: Required for reserve and deduct}

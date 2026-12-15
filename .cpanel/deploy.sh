@@ -7,10 +7,18 @@ test -d "$destination"
 test "$(realpath -- "$destination")" = "$destination"
 php scripts/migrate.php check "$destination/config/database_credentials.php"
 
+manifest=$(mktemp)
+trap 'rm -f -- "$manifest"' EXIT
+php -r '
+require "includes/schema_migrations.php";
+foreach(coreSchemaFiles() as $path) $hashes[basename($path)] = coreSchemaChecksum(file_get_contents($path));
+echo "<?php return ",var_export(["commit"=>$argv[1],"checksums"=>$hashes],true),";\n";
+' "$(git rev-parse HEAD)" > "$manifest"
+
 git ls-files -z -- \
     api/ assets/ control/ core/ includes/ modules/ \
     config/.htaccess config/database.php \
-    docs/VENUX_CORE_API_SPECIFICATION.md docs/VENUX_CORE_CODE_ARCHITECTURE.md \
+    docs/VENUX_CORE_API_SPECIFICATION.md docs/VENUX_CORE_CODE_ARCHITECTURE.md docs/core-v1.openapi.yaml \
     index.php login.php logout.php register.php user_login.php user_wallet.php account.php \
     forgot_password.php pay.php callback_zarinpal.php sso_session.php |
     rsync -t --delay-updates --from0 --files-from=- \
@@ -21,3 +29,5 @@ git ls-files -z -- \
         --exclude='*.sql' --exclude='*.zip' --exclude='*.key' --exclude='*.pem' \
         --exclude='modules_status.json' --exclude='error_log' \
         ./ "$destination/"
+
+rsync --chmod=F644 "$manifest" "$destination/config/release.php"

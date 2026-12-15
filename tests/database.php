@@ -177,4 +177,9 @@ CoreExternalTransport::useTestAdapters(static function (string $url, array $opti
 refreshKavenegarDelivery($fresh);
 expect($fresh->query("SELECT status FROM sms_logs WHERE kavenegar_message_id = '123456789'")->fetchColumn() === 'delivered',
     'Delivery history did not use the reported status.');
-echo "Schema, authentication, recovery, concurrent adjustments, invoice retry and settlement, and SMS delivery passed.\n";
+require __DIR__ . '/identity.php';
+require __DIR__ . '/contracts.php';
+require __DIR__ . '/wallet_orders.php';
+require __DIR__ . '/operations.php';
+require __DIR__ . '/reports.php';
+echo "Schema, login, TOTP, PKCE, recovery, adjustments, holds, refunds, settlement, reconciliation, queue and SMS passed.\n";
