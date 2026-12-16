@@ -28,6 +28,27 @@ const {randomBytes} = require('node:crypto');
             for (const path of ['user_login.php','forgot_password.php','register.php']) await check(path);
         }
         await submit({username:'test'+id, display_name:'Test Person', email:id+'@example.test',password});
+        const apiUrl = action => base + 'api/auth.php?action=' + action;
+        async function issueToken() {
+            const response = await page.request.post(apiUrl('login'), {data: {identifier: 'test'+id, password}});
+            assert.equal(response.status(), 200);
+            return (await response.json()).token_data.token;
+        }
+        const token = await issueToken();
+        const otherToken = await issueToken();
+        const auth = {headers: {Authorization: 'Bearer ' + token}};
+        assert.equal((await page.request.get(apiUrl('verify_token'), auth)).status(), 200);
+        assert.equal((await page.request.post(apiUrl('logout'))).status(), 401);
+        assert.equal((await page.request.get(apiUrl('logout'), auth)).status(), 405);
+        for (const request of [auth, {data: {token}}]) {
+            const response = await page.request.post(apiUrl('logout'), request);
+            assert.equal(response.status(), 200);
+            assert.equal((await response.json()).success, true);
+        }
+        assert.equal((await page.request.get(apiUrl('verify_token'), auth)).status(), 401);
+        assert.equal((await page.request.get(apiUrl('verify_token'), {
+            headers: {Authorization: 'Bearer ' + otherToken},
+        })).status(), 200);
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
             for (const path of ['account.php','user_wallet.php','user_wallet.php?status=expired']) await check(path);

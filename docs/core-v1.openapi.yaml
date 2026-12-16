@@ -57,14 +57,15 @@ paths:
         default: {description: Invalid request, authorization failure or provider failure}
   /api/auth.php:
     post:
-      summary: Sign in or exchange a PKCE code
+      summary: Sign in, exchange a PKCE code, or revoke a user token
+      description: Login and exchange_code require a JSON body. For logout, send the token as Authorization Bearer or in the JSON body.
       parameters:
         - name: action
           in: query
           required: true
-          schema: {type: string, enum: [login, exchange_code]}
+          schema: {type: string, enum: [login, exchange_code, logout]}
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -82,9 +83,15 @@ paths:
                     client_id: {type: string}
                     redirect_uri: {type: string, format: uri}
                     code_verifier: {type: string}
+                - type: object
+                  required: [token]
+                  properties:
+                    token: {type: string, pattern: '^[a-fA-F0-9]{64}$'}
       responses:
-        '200': {description: User token issued}
-        default: {description: Login or exchange failed}
+        '200': {description: User token issued or supplied token revoked or already absent}
+        '401': {description: Authentication failed or logout token missing or malformed}
+        '503': {description: Service temporarily unavailable}
+        default: {description: Authentication operation failed}
 components:
   securitySchemes:
     Service:

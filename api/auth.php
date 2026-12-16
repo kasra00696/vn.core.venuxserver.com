@@ -231,11 +231,16 @@ switch ($action) {
         break;
 
     case 'logout':
-        if ($token) {
-            $pdo->prepare("DELETE FROM user_tokens WHERE token = ?")->execute([coreTokenDigest($token)]);
+        if (!preg_match('/^[a-f0-9]{64}$/iD', $token)) {
+            apiError(401, 'برای خروج، توکن احراز هویت را ارسال کنید.');
         }
-        echo json_encode(['success' => true, 'message' => 'توکن با موفقیت باطل شد.'], JSON_UNESCAPED_UNICODE);
-        break;
+        try {
+            $pdo->prepare("DELETE FROM user_tokens WHERE token = ?")->execute([coreTokenDigest($token)]);
+        } catch (Throwable $e) {
+            coreIncident($pdo, 'auth.logout', $e);
+            apiError(503, 'خروج موقتاً در دسترس نیست. دوباره تلاش کنید.');
+        }
+        apiResponse(200, ['success' => true, 'message' => 'توکن با موفقیت باطل شد.']);
 
     default:
         http_response_code(400);
