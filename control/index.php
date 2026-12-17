@@ -16,9 +16,11 @@ require_once __DIR__ . '/../includes/display.php';
 $pdo = getDBConnection();
 $canViewUsers = hasAdminPermission('users.view');
 $canViewFinance = hasAdminPermission('finance.view');
+$isSmsEnabled = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
+$canViewSmsAttention = $isSmsEnabled && hasAdminPermission('sms.view');
 $invoiceReviewCount = $canViewFinance ? readControlData('invoice-review', static fn() => (int)$pdo->query("
     SELECT COUNT(*) FROM invoices i WHERE " . coreInvoiceFilter('review'))->fetchColumn()) : null;
-$smsAttentionCount = hasAdminPermission('sms.view') ? readControlData('sms-review', static fn() => (int)$pdo->query("
+$smsAttentionCount = $canViewSmsAttention ? readControlData('sms-review', static fn() => (int)$pdo->query("
     SELECT COUNT(*) FROM sms_logs WHERE status IN ('failed','undelivered')
     AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)")->fetchColumn()) : null;
 
@@ -67,7 +69,6 @@ $totalModulesCount = count($allModules);
 $activeModulesCount = count(array_filter($allModules, fn($m) => !empty($m['is_enabled'])));
 
 $isPaymentEnabled  = VenuxModuleManager::isModuleEnabled('payment_zarinpal');
-$isSmsEnabled      = VenuxModuleManager::isModuleEnabled('sms_kavenegar');
 $isAuthUiEnabled   = VenuxModuleManager::isModuleEnabled('auth_ui');
 $isPwdResetEnabled = VenuxModuleManager::isModuleEnabled('password_reset');
 
@@ -163,29 +164,27 @@ $pathArea = $pathLine . " L {$svgWidth} {$svgHeight} L 0 {$svgHeight} Z";
 ?>
 
 <!-- هدر بخش داشبورد مرکزی -->
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
-    <div>
+<div class="pb-4 border-b border-[var(--border-subtle)]">
         <h2 class="text-xl sm:text-2xl font-black text-[var(--text-primary)]">نمای کلی عملکرد اکوسیستم</h2>
         <p class="text-xs text-[var(--text-secondary)]">تراز نقدینگی، فعالیت کاربران، و پایش ماژول‌های اکوسیستم متمرکز ونوکس</p>
-    </div>
-    <div class="flex items-center gap-2 self-start sm:self-auto">
-        <?php if ($canManageSettings): ?>
-        <a href="health.php" class="px-3.5 py-1.5 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 font-bold text-xs flex items-center gap-2 transition-colors" title="پایش سلامت سرور">
-            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>پایش هسته</span>
-        </a>
-        <?php endif; ?>
-    </div>
 </div>
 
-<?php if ($canViewFinance || hasAdminPermission('sms.view')): ?>
-<section class="rounded-2xl border border-[var(--border-subtle)] p-4 space-y-3">
-    <h2 class="font-bold">نیازمند رسیدگی</h2>
-    <div class="flex flex-wrap gap-3">
-        <?php if ($canViewFinance): ?><a href="invoices.php?status=review" class="rounded-xl border px-3 py-2">
-            فاکتورهای نیازمند بررسی: <?= controlMetric($invoiceReviewCount, 'invoice-review') ?></a><?php endif; ?>
-        <?php if (hasAdminPermission('sms.view') && VenuxModuleManager::isModuleEnabled('sms_kavenegar')): ?><a href="sms.php?status=failed" class="rounded-xl border px-3 py-2">
-            خطای ارسال یا تحویل پیامک در ۲۴ ساعت: <?= controlMetric($smsAttentionCount, 'sms-review') ?></a><?php endif; ?>
+<?php if ($canViewFinance || $canViewSmsAttention): ?>
+<section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3" aria-labelledby="dashboard-attention">
+    <h2 id="dashboard-attention" class="font-bold">نیازمند رسیدگی</h2>
+    <div class="grid gap-3 <?= $canViewFinance && $canViewSmsAttention ? 'sm:grid-cols-2' : '' ?>">
+        <?php if ($canViewFinance): ?>
+            <a href="invoices.php?status=review" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 hover:border-[var(--accent-vivid)]">
+                <span class="flex items-center gap-2 text-sm font-semibold"><?= getVenuxNavSvg('invoices'); ?> فاکتورهای نیازمند بررسی</span>
+                <strong class="vn-warning text-lg"><bdi><?= controlMetric($invoiceReviewCount, 'invoice-review') ?></bdi></strong>
+            </a>
+        <?php endif; ?>
+        <?php if ($canViewSmsAttention): ?>
+            <a href="sms.php?status=failed" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 hover:border-[var(--accent-vivid)]">
+                <span class="flex items-center gap-2 text-sm font-semibold"><?= getVenuxNavSvg('sms'); ?> خطای ارسال یا تحویل پیامک در ۲۴ ساعت</span>
+                <strong class="vn-warning text-lg"><bdi><?= controlMetric($smsAttentionCount, 'sms-review') ?></bdi></strong>
+            </a>
+        <?php endif; ?>
     </div>
 </section>
 <?php endif; ?>
