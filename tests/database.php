@@ -182,4 +182,5 @@ require __DIR__ . '/contracts.php';
 require __DIR__ . '/wallet_orders.php';
 require __DIR__ . '/operations.php';
 require __DIR__ . '/reports.php';
+require __DIR__ . '/invoice_refund.php';
 echo "Schema, login, TOTP, PKCE, recovery, adjustments, holds, refunds, settlement, reconciliation, queue and SMS passed.\n";

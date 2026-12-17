@@ -52,6 +52,20 @@ $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 
 try {
+    if ($action === 'service_refund' || $action === 'service_refund_preview') {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405, 'POST required');
+        $client = integrationClient('invoices.refund');
+        if (!$client) apiError(403, 'Service permission required');
+        require_once __DIR__ . '/../includes/invoice_refund.php';
+        try {
+            apiResponse(200, refundServiceInvoice($pdo, $client['id'],
+                is_string($input['invoice_num'] ?? null) ? $input['invoice_num'] : '',
+                (int)filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT),
+                (int)filter_var($input['amount_irr'] ?? null, FILTER_VALIDATE_INT), $action === 'service_refund_preview'));
+        } catch (DomainException $error) {
+            apiResponse(409, ['success' => false, 'error_code' => $error->getMessage()]);
+        }
+    }
     if (is_string($action) && preg_match('/^wallet_(reserve|capture|release|refund|deduct)$/D',$action,$match)) {
         require_once __DIR__ . '/../includes/wallet_orders.php';
         coreWalletRequest($pdo,$match[1],$input);
