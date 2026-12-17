@@ -16,6 +16,10 @@
 .vn-breakdown bdi{font-weight:800}
 .vn-field,.vn-action{width:100%;min-height:44px;padding:.65rem .85rem;border:1px solid var(--vn-line);border-radius:.75rem;background:transparent;color:inherit}
 .vn-action{background:#03665b;color:white;font-weight:750}
+.vn-account-security .vn-field{background:var(--bg-surface)}
+.vn-account-security .vn-factor-enabled{color:var(--vn-action)}
+.vn-account-security .vn-action-danger{background:#b91c1c}
+@media(min-width:640px){.vn-account-security .vn-action{width:auto}}
 .vn-warning{color:#b45309}.dark .vn-warning{color:#fbbf24}
 :where(input,textarea,select,button,a,summary):focus-visible{outline:3px solid #0eac9d!important;outline-offset:3px}
 fieldset:disabled :is(input,textarea,select){opacity:.78;cursor:default}

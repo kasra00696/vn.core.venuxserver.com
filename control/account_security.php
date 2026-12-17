@@ -56,19 +56,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $pageTitle = 'امنیت حساب مدیر';
 require __DIR__ . '/layout_header.php';
 ?>
-<section class="max-w-2xl space-y-4">
-    <h1 class="text-xl font-bold">ورود دومرحله‌ای مدیر</h1>
-    <p>وضعیت: <?= $factor ? 'فعال' : 'غیرفعال' ?></p>
-    <?php if ($error): ?><p role="alert"><?= htmlspecialchars($error) ?></p><?php endif; ?>
+<section class="vn-panel vn-account-security max-w-2xl space-y-4" aria-labelledby="admin-factor-title">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+        <h1 id="admin-factor-title" class="text-xl font-bold">ورود دومرحله‌ای مدیر</h1>
+        <p class="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-semibold <?= $factor ? 'vn-factor-enabled' : 'vn-warning' ?>">
+            وضعیت <?= $factor ? 'فعال' : 'غیرفعال' ?>
+        </p>
+    </header>
+    <?php if ($error): ?>
+        <p class="vn-warning rounded-xl border border-[var(--border-subtle)] p-3" role="alert"><?= htmlspecialchars($error) ?></p>
+    <?php endif; ?>
     <?php if (!$factor): ?>
-        <p>در برنامهٔ احراز هویت یک حساب مبتنی بر زمان بسازید و این کلید را وارد کنید:</p>
-        <p><code dir="ltr" class="break-words"><?= htmlspecialchars(coreTotpSetupKey($_SESSION['admin_totp_setup']['secret'])) ?></code></p>
+        <div class="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+            <p>در برنامهٔ احراز هویت یک حساب مبتنی بر زمان بسازید و کلید زیر را وارد کنید.</p>
+            <code dir="ltr" class="rounded-xl bg-[var(--bg-card)] font-bold"><?= htmlspecialchars(coreTotpSetupKey($_SESSION['admin_totp_setup']['secret'])) ?></code>
+        </div>
+    <?php else: ?>
+        <p class="text-[var(--text-secondary)]">برای غیرفعال‌کردن ورود دومرحله‌ای، رمز فعلی و کد برنامهٔ احراز هویت را وارد کنید.</p>
     <?php endif; ?>
     <form method="post" class="space-y-4">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
-        <label class="block">رمز فعلی <input class="block rounded border p-2 bg-transparent" type="password" name="password" autocomplete="current-password" required></label>
-        <label class="block">کد برنامه <input class="block rounded border p-2 bg-transparent" name="code" inputmode="numeric" dir="ltr" autocomplete="one-time-code" maxlength="6" required></label>
-        <button class="rounded-xl border px-4 py-2" type="submit"><?= $factor ? 'غیرفعال‌کردن ورود دومرحله‌ای' : 'فعال‌کردن ورود دومرحله‌ای' ?></button>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block space-y-1">
+                <span class="block font-semibold">رمز فعلی</span>
+                <input class="vn-field block" dir="ltr" type="password" name="password" autocomplete="current-password" required>
+            </label>
+            <label class="block space-y-1">
+                <span class="block font-semibold">کد ۶ رقمی برنامه</span>
+                <input class="vn-field block" name="code" inputmode="numeric" dir="ltr" autocomplete="one-time-code" maxlength="6" required>
+            </label>
+        </div>
+        <button class="vn-action <?= $factor ? 'vn-action-danger' : '' ?>" type="submit"><?= $factor ? 'غیرفعال‌کردن ورود دومرحله‌ای' : 'فعال‌کردن ورود دومرحله‌ای' ?></button>
     </form>
 </section>
 <?php require __DIR__ . '/layout_footer.php'; ?>

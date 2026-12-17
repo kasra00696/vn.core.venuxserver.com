@@ -19,7 +19,10 @@
         <?= getVenuxNavSvg('finance'); ?>
         <span>میز مالی و کیف پول</span>
     </a>
-    <a class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)]" href="reconciliation.php">تطبیق مالی</a>
+    <a href="reconciliation.php" <?= $currentPage === 'reconciliation.php' ? 'aria-current="page"' : '' ?> class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'reconciliation.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
+        <?= getVenuxNavSvg('invoices'); ?>
+        <span>تطبیق مالی</span>
+    </a>
     <?php endif; ?>
 
     <?php if (hasAdminPermission('admins.view')): ?>
@@ -76,7 +79,10 @@
     </a>
     <?php endif; ?>
 
-    <a href="account_security.php" class="block px-3 py-2 rounded-xl hover:bg-[var(--bg-surface)] text-sm">امنیت حساب مدیر</a>
+    <a href="account_security.php" <?= $currentPage === 'account_security.php' ? 'aria-current="page"' : '' ?> class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'account_security.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
+        <?= getVenuxNavSvg('key'); ?>
+        <span>امنیت حساب مدیر</span>
+    </a>
 
     <a href="api_docs.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
         <?= getVenuxNavSvg('docs'); ?>
