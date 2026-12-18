@@ -78,14 +78,16 @@ function coreWalletRenewalRequest(PDO $pdo, string $action, array $input): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405, 'POST required');
     $client = integrationClient('wallet.renewal');
-    if (!$client) apiError(403, 'Service permission required');
+    if (!$client) apiResponse(403, ['success' => false, 'error_code' => 'RENEWAL_PERMISSION_REQUIRED']);
     $user = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
     $service = filter_var($input['service_id'] ?? null, FILTER_VALIDATE_INT);
     if ($user < 1 || $service < 1) apiError(400, 'Invalid renewal account or service');
 
     if (in_array($action, ['enable', 'disable'], true)) {
         $token = $input['user_token'] ?? '';
-        if (!is_string($token) || activeCoreUserId($pdo, $token) !== $user) apiError(401, 'Active user required');
+        if (!is_string($token) || activeCoreUserId($pdo, $token) !== $user) {
+            apiResponse(401, ['success' => false, 'error_code' => 'RENEWAL_SESSION_REQUIRED']);
+        }
     }
     if ($action === 'disable') {
         $pdo->prepare('UPDATE core_wallet_renewals SET enabled = 0 WHERE client_id = ? AND service_id = ? AND user_id = ?')
@@ -116,7 +118,13 @@ function coreWalletRenewalRequest(PDO $pdo, string $action, array $input): void
         apiResponse(200, ['success' => true, 'status' => 'paid', 'invoice_num' => $receipt['invoice_num'],
             'user_id' => $user, 'service_id' => $service, 'amount_irr' => $amount, 'due_date' => $date]);
     }
-    if ($date > date('Y-m-d')) apiError(400, 'Renewal is not due');
+    $leadDays = filter_var($input['lead_days'] ?? 0, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 0, 'max_range' => 365],
+    ]);
+    if ($leadDays === false) apiError(400, 'Invalid renewal window');
+    if ($date > (new DateTimeImmutable('today'))->modify("+$leadDays days")->format('Y-m-d')) {
+        apiResponse(409, ['success' => false, 'error_code' => 'RENEWAL_TOO_EARLY']);
+    }
     try {
         apiResponse(200, coreWalletRenewalCharge($pdo, $client['id'], $service, $user, $amount, $date));
     } catch (DomainException $error) {
