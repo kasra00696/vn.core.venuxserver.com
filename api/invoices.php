@@ -52,6 +52,10 @@ $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 
 try {
+    if (is_string($action) && preg_match('/^wallet_renewal_(enable|disable|charge|verify)$/D', $action, $match)) {
+        require_once __DIR__ . '/../includes/wallet_renewals.php';
+        coreWalletRenewalRequest($pdo, $match[1], $input);
+    }
     if ($action === 'service_refund' || $action === 'service_refund_preview') {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405, 'POST required');
         $client = integrationClient('invoices.refund');

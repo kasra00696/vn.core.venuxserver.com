@@ -119,3 +119,13 @@ php -r '$key = bin2hex(random_bytes(32)); echo "VENUX_API_SECRET=$key\nVNSERVER_
 ## ارتقای ۱۵ دسامبر ۲۰۲۶
 
 [مراحل انتشار، بررسی Worker و بازگشت](docs/RELEASE-20261215.md) و [قرارداد عملیات جدید](docs/core-v1.openapi.yaml) را ببینید. پیش از Deploy این نسخه اجرای migration لازم است. تست‌ها از طریق GitHub Actions اجرا می‌شوند. انتشار همچنان دستی است.
+
+## تمدید خودکار سرویس از کیف پول
+
+در `/api/invoices.php` چهار عملیات `wallet_renewal_enable`، `wallet_renewal_disable`، `wallet_renewal_charge` و `wallet_renewal_verify` با `POST` و احراز هویت سرویس دارای مجوز `wallet.renewal` در دسترس‌اند. این مجوز را فقط برای کلاینت مجاز در تنظیمات خصوصی هسته تعریف کنید.
+
+قبل از Deploy هسته، مهاجرت `20261218_wallet_renewals.sql` را با `php scripts/migrate.php apply` از مسیر checkout هسته و با فایل اعتبارنامهٔ نصب‌شده اجرا کنید.
+
+- فعال‌سازی و غیرفعال‌سازی به `user_id`، `service_id` و `user_token` فعال همان کاربر نیاز دارند. فعال‌سازی سقف ریالی را در `amount_irr` و اولین سررسید مجاز را در `due_date` با قالب `YYYY-MM-DD` می‌گیرد.
+- برداشت به `user_id`، `service_id`، `amount_irr` و `due_date` نیاز دارد. برداشت، ثبت دفترکل و صدور رسید هسته در یک تراکنش انجام می‌شوند. تکرار درخواست همان سرویس و همان دوره رسید قبلی را برمی‌گرداند.
+- استعلام با همان چهار فیلد و بدون برداشت، شمارهٔ فاکتور هسته، وضعیت `paid` و مشخصات منطبق را برمی‌گرداند. پنل فروش پس از این تأیید، همان فاکتور تمدید مشتری را پرداخت‌شده می‌کند.
