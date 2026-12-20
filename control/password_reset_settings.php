@@ -219,8 +219,8 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
 
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">کانال مجاز جهت ارسال کد به کاربر:</label>
-                        <select name="default_channel" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition">
+                        <label for="default_channel" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">کانال مجاز جهت ارسال کد به کاربر:</label>
+                        <select id="default_channel" name="default_channel" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition">
                             <option value="user_choice" <?= $channelMode === 'user_choice' ? 'selected' : ''; ?>>
                                 انتخابی توسط کاربر (امکان انتخاب بین پیامک یا ایمیل در فرم)
                             </option>
@@ -237,8 +237,8 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">مدت زمان اعتبار کد تایید (دقیقه):</label>
-                        <input type="number" name="expiry_minutes" class="w-32 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($expiryMinutes); ?>" min="2" max="30">
+                        <label for="expiry_minutes" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">مدت زمان اعتبار کد تایید (دقیقه):</label>
+                        <input type="number" id="expiry_minutes" name="expiry_minutes" class="w-32 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($expiryMinutes); ?>" min="2" max="30">
                         <span class="text-[11px] text-slate-400 mt-1 block">
                             پیش‌فرض استاندارد: ۵ دقیقه (کدهای تایید پس از این مدت منقضی می‌شوند)
                         </span>
@@ -273,16 +273,16 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
                     </label>
 
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">نام الگوی تایید کاوه‌نگار (OTP Template):</label>
-                        <input type="text" name="sms_lookup_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smsLookupTpl); ?>" placeholder="مثال: verify">
+                        <label for="sms_lookup_template" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">نام الگوی تایید کاوه‌نگار (OTP Template):</label>
+                        <input type="text" id="sms_lookup_template" name="sms_lookup_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smsLookupTpl); ?>" placeholder="مثال: verify">
                         <span class="text-[11px] text-slate-400 mt-1 block">
                             نام پترنی که در پنل کاوه‌نگار تعریف نموده‌اید و متغیر <code>%token</code> در آن کد است.
                         </span>
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">قالب متن پیامک ساده (برای خطوط اختصاصی یا فال‌بک):</label>
-                        <textarea name="sms_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" rows="3"><?= htmlspecialchars($smsTemplate); ?></textarea>
+                        <label for="sms_template" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">قالب متن پیامک ساده (برای خطوط اختصاصی یا فال‌بک):</label>
+                        <textarea id="sms_template" name="sms_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" rows="3"><?= htmlspecialchars($smsTemplate); ?></textarea>
                         <span class="text-[11px] text-slate-400 mt-1 block">
                             متغیرهای مجاز: <code>{code}</code> (کد ۶ رقمی)، <code>{minutes}</code> (مدت اعتبار)، <code>{username}</code>، <code>{company_name}</code>
                         </span>
@@ -314,16 +314,16 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
                 <div class="space-y-4">
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div class="col-span-2">
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">هاست SMTP:</label>
-                            <input type="text" name="smtp_host" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpHost); ?>" placeholder="smtp.gmail.com">
+                            <label for="smtp_host" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">هاست SMTP:</label>
+                            <input type="text" id="smtp_host" name="smtp_host" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpHost); ?>" placeholder="smtp.gmail.com">
                         </div>
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">پورت:</label>
-                            <input type="number" name="smtp_port" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpPort); ?>" placeholder="587">
+                            <label for="smtp_port" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">پورت:</label>
+                            <input type="number" id="smtp_port" name="smtp_port" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpPort); ?>" placeholder="587">
                         </div>
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">رمزنگاری:</label>
-                            <select name="smtp_crypto" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition">
+                            <label for="smtp_crypto" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">رمزنگاری:</label>
+                            <select id="smtp_crypto" name="smtp_crypto" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition">
                                 <option value="tls" <?= $smtpCrypto === 'tls' ? 'selected' : ''; ?>>TLS</option>
                                 <option value="ssl" <?= $smtpCrypto === 'ssl' ? 'selected' : ''; ?>>SSL</option>
                             </select>
@@ -332,12 +332,12 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">نام‌کاربری SMTP / جیمیل:</label>
-                            <input type="text" name="smtp_user" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpUser); ?>" placeholder="account@gmail.com">
+                            <label for="smtp_user" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">نام‌کاربری SMTP / جیمیل:</label>
+                            <input type="text" id="smtp_user" name="smtp_user" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smtpUser); ?>" placeholder="account@gmail.com">
                         </div>
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">رمز عبور / App Password:</label>
-                            <input type="password" name="smtp_pass" autocomplete="new-password" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="<?= $smtpPass !== '' ? 'برای حفظ رمز فعلی خالی بگذارید' : 'رمز برنامه ۱۶ رقمی'; ?>">
+                            <label for="smtp_pass" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">رمز عبور / App Password:</label>
+                            <input type="password" id="smtp_pass" name="smtp_pass" autocomplete="new-password" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="<?= $smtpPass !== '' ? 'برای حفظ رمز فعلی خالی بگذارید' : 'رمز برنامه ۱۶ رقمی'; ?>">
                         </div>
                     </div>
 
@@ -347,23 +347,23 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">نام نمایشی فرستنده:</label>
-                            <input type="text" name="from_name" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($fromName); ?>">
+                            <label for="from_name" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">نام نمایشی فرستنده:</label>
+                            <input type="text" id="from_name" name="from_name" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($fromName); ?>">
                         </div>
                         <div>
-                            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">ایمیل نمایشی فرستنده:</label>
-                            <input type="email" name="from_email" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($fromEmail); ?>">
+                            <label for="from_email" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">ایمیل نمایشی فرستنده:</label>
+                            <input type="email" id="from_email" name="from_email" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($fromEmail); ?>">
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">موضوع ایمیل ارسالی (Subject):</label>
-                        <input type="text" name="email_subject" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($emailSubj); ?>">
+                        <label for="email_subject" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">موضوع ایمیل ارسالی (Subject):</label>
+                        <input type="text" id="email_subject" name="email_subject" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" value="<?= htmlspecialchars($emailSubj); ?>">
                     </div>
 
                     <div>
-                        <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">قالب HTML بدنه ایمیل بازیابی:</label>
-                        <textarea name="email_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" rows="5"><?= htmlspecialchars($emailTemplate); ?></textarea>
+                        <label for="email_template" class="block text-xs text-slate-500 dark:text-slate-400 mb-1">قالب HTML بدنه ایمیل بازیابی:</label>
+                        <textarea id="email_template" name="email_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" rows="5"><?= htmlspecialchars($emailTemplate); ?></textarea>
                         <span class="text-[11px] text-slate-400 mt-1 block">
                             متغیرها: <code>{code}</code>, <code>{username}</code>, <code>{display_name}</code>, <code>{company_name}</code>, <code>{minutes}</code>
                         </span>
@@ -406,7 +406,7 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
             <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">تست ارسال ایمیل / SMTP</h4>
             <p class="text-[11px] text-slate-400 mb-3">یک آدرس ایمیل وارد کنید تا پیام آزمایشی ارسال شود.</p>
             <div class="flex gap-2">
-                <input type="email" name="test_email_target" class="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="test@gmail.com" required>
+                <input type="email" name="test_email_target" aria-label="ایمیل گیرنده" class="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="test@gmail.com" required>
                 <button type="submit" name="test_email_btn" value="1" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition">
                     ارسال ایمیل
                 </button>
@@ -419,7 +419,7 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
             <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">تست ارسال پیامک کاوه‌نگار</h4>
             <p class="text-[11px] text-slate-400 mb-3">شماره موبایل گیرنده را وارد نمایید.</p>
             <div class="flex gap-2">
-                <input type="text" name="test_phone_target" class="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="0912..." required>
+                <input type="text" name="test_phone_target" aria-label="شماره موبایل گیرنده" class="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" placeholder="0912..." required>
                 <button type="submit" name="test_sms_btn" value="1" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition">
                     ارسال پیامک
                 </button>

@@ -155,6 +155,8 @@ $renderedHtml = renderMarkdownToHtml($rawMarkdown);
             color: #fff;
             padding: 12px 24px;
             display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
             justify-content: space-between;
             align-items: center;
             z-index: 1000;
@@ -169,6 +171,7 @@ $renderedHtml = renderMarkdownToHtml($rawMarkdown);
         }
         .toolbar-actions {
             display: flex;
+            flex-wrap: wrap;
             gap: 10px;
         }
         .btn {
@@ -201,6 +204,7 @@ $renderedHtml = renderMarkdownToHtml($rawMarkdown);
             border-radius: 12px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.06);
             border: 1px solid var(--border);
+            overflow-wrap: anywhere;
         }
 
         /* صفحه جلد مدرن */
@@ -300,6 +304,13 @@ $renderedHtml = renderMarkdownToHtml($rawMarkdown);
 
         ul, ol { padding-right: 24px; margin-bottom: 16px; }
         li { margin-bottom: 6px; }
+
+        @media screen and (max-width: 640px) {
+            .toolbar { padding: 12px 16px; }
+            .document-wrapper { margin: 16px 12px; padding: 24px 16px; }
+            .cover-meta { flex-wrap: wrap; gap: 8px; }
+            code { max-width: 100%; }
+        }
 
         /* ========================================================= */
         /* استایل مخصوص چاپ و تبدیل به PDF (Print / PDF Styles) */

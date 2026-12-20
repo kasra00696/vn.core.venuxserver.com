@@ -1,9 +1,11 @@
 {
   "devDependencies": {
+    "playwright": "1.55.1",
     "tailwindcss": "3.4.17"
   },
   "private": true,
   "scripts": {
+    "test": "node tests/run.cjs",
     "build:css": "tailwindcss -c tailwind.config.cjs -i ./assets/css/tailwind.input.css -o ./assets/css/tailwind.css --minify"
   },
   "name": "core.venuxserver.com"

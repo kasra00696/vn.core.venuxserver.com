@@ -17,27 +17,12 @@ jobs:
       DB_PORT: 3306
       DB_USER: root
       DB_PASS: disposable
-      DB_NAME: venux_test_core
-      VENUX_TEST_UPGRADE_DB: venux_test_legacy
+      BROWSER_CHANNEL: chrome
     steps:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           extensions: pdo_mysql, mbstring, curl
-      - run: git ls-files -z '*.php' | xargs -0 -n1 php -l
-      - run: |
-          php -r '$db=new PDO("mysql:host=127.0.0.1","root",getenv("DB_PASS")); foreach(["venux_test_core","venux_test_legacy","venux_test_web"] as $name) $db->exec("CREATE DATABASE ".$name);'
-          php tests/database.php
-          php scripts/migrate.php check
-      - run: npm ci && npm run build:css
-      - run: |
-          npm install --no-save --package-lock=false playwright@1.55.1
-          export BROWSER_CHANNEL=chrome
-          google-chrome --version
-          export DB_NAME=venux_test_web
-          php scripts/migrate.php apply
-          export WEB_TEST_PASSWORD=$(openssl rand -hex 18)
-          php tests/web_fixture.php
-          php -S 127.0.0.1:48373 >/tmp/core-test.log 2>&1 &
-          node tests/browser.cjs
+      - run: npm ci
+      - run: npm test

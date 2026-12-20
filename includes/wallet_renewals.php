@@ -18,7 +18,7 @@ function coreWalletRenewalReceipt(PDO $pdo, string $key): ?array
     return $query->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
-function coreWalletRenewalCharge(PDO $pdo, string $client, int $service, int $user, int $amount, string $date): array
+function coreWalletRenewalCharge(PDO $pdo, string $client, int $service, int $user, int $amount, string $date, int $leadDays): array
 {
     $order = 'AUTO-REN-' . $service . '-' . str_replace('-', '', $date);
     $key = coreWalletRenewalKey($client, $service, $date);
@@ -36,6 +36,9 @@ function coreWalletRenewalCharge(PDO $pdo, string $client, int $service, int $us
             if (!hash_equals($prior['request_hash'], $hash)) throw new DomainException('RENEWAL_MISMATCH');
             $pdo->commit();
             return ['success' => true, 'invoice_num' => $prior['invoice_num'], 'amount_irr' => $amount];
+        }
+        if ($date > (new DateTimeImmutable('today'))->modify("+$leadDays days")->format('Y-m-d')) {
+            throw new DomainException('RENEWAL_TOO_EARLY');
         }
         if (!$mandate || !$mandate['enabled']) throw new DomainException('RENEWAL_DISABLED');
         if ($date < $mandate['first_due_date'] || ($mandate['last_due_date']
@@ -122,11 +125,8 @@ function coreWalletRenewalRequest(PDO $pdo, string $action, array $input): void
         'options' => ['min_range' => 0, 'max_range' => 365],
     ]);
     if ($leadDays === false) apiError(400, 'Invalid renewal window');
-    if ($date > (new DateTimeImmutable('today'))->modify("+$leadDays days")->format('Y-m-d')) {
-        apiResponse(409, ['success' => false, 'error_code' => 'RENEWAL_TOO_EARLY']);
-    }
     try {
-        apiResponse(200, coreWalletRenewalCharge($pdo, $client['id'], $service, $user, $amount, $date));
+        apiResponse(200, coreWalletRenewalCharge($pdo, $client['id'], $service, $user, $amount, $date, $leadDays));
     } catch (DomainException $error) {
         apiResponse(409, ['success' => false, 'error_code' => $error->getMessage()]);
     }

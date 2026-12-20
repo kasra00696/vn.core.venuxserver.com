@@ -1,6 +1,27 @@
 <?php
-if (PHP_SAPI !== 'cli') exit;
-require_once __DIR__.'/../config/database.php';
-if (!str_starts_with(DB_NAME,'venux_test_') || !getenv('WEB_TEST_PASSWORD')) exit(1);
-getDBConnection()->prepare('INSERT INTO admins(username,email,password_hash,display_name) VALUES (?,?,?,?)')
-    ->execute(['webtester','webtester@example.test',password_hash(getenv('WEB_TEST_PASSWORD'),PASSWORD_DEFAULT),'Test operator']);
+if (!in_array(PHP_SAPI, ['cli', 'cli-server'], true)
+    || !preg_match('/^venux_test_web_[a-f0-9]{16}$/D', getenv('DB_NAME') ?: '')) {
+    http_response_code(404);
+    exit;
+}
+
+require_once __DIR__ . '/../includes/external_transport.php';
+CoreExternalTransport::useTestAdapters(
+    static function (string $url): array {
+        $path = parse_url($url, PHP_URL_PATH);
+        $response = match (true) {
+            str_ends_with($path, '/request.json') => ['data' => ['code' => 100, 'authority' => str_repeat('A', 36)]],
+            str_ends_with($path, '/verify.json') => ['data' => ['code' => 100, 'ref_id' => 123456]],
+            str_ends_with($path, '/sms/send.json'), str_ends_with($path, '/sms/status.json') => [
+                'return' => ['status' => 200], 'entries' => [['messageid' => 12345, 'status' => 5]],
+            ],
+            str_ends_with($path, '/account/info.json') => [
+                'return' => ['status' => 200], 'entries' => ['remaincredit' => 1000000],
+            ],
+            default => throw new RuntimeException('Unexpected fixture HTTP request to ' . $path),
+        };
+        return [json_encode($response, JSON_THROW_ON_ERROR), '', 200];
+    },
+    static fn (): array => ['success' => true],
+);
+return false;
