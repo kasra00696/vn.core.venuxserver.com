@@ -165,6 +165,19 @@ const {randomBytes} = require('node:crypto');
         await request('api/wallet.php?action=deposit', 405, {headers: service});
         await wallet(403, {}, bearer);
         await wallet(403, {action:'withdraw'}, {});
+        const reader = {Authorization:'Service reader:' + process.env.WEB_TEST_SERVICE_KEY};
+        async function balance(status, user_id = user.id, headers = reader) {
+            return (await request('api/wallet.php', status, {
+                method:'POST', headers, data:{action:'balance', user_id},
+            })).json();
+        }
+        await balance(403, user.id, bearer);
+        await balance(403, user.id, service);
+        await balance(400, 0);
+        await balance(404, 999999);
+        await wallet(403, {}, reader);
+        await wallet(403, {action:'withdraw'}, reader);
+        assert.deepEqual(await balance(200), {success:true, user_id:Number(user.id), balance_irr:500000});
         const creditOnly = {Authorization:'Service creditonly:' + process.env.WEB_TEST_SERVICE_KEY};
         await wallet(403, {action:'withdraw'}, creditOnly);
         for (const amount_irr of [0,-1,1.5,true,[], '9223372036854775808']) await wallet(400, {amount_irr});
@@ -173,6 +186,7 @@ const {randomBytes} = require('node:crypto');
         const credited = await wallet(200);
         assert.equal(credited.balance_before, 500000);
         assert.equal(credited.balance_after, 600000);
+        assert.equal((await balance(200)).balance_irr, 600000);
         await wallet(409, {action:'withdraw'});
         await wallet(409, {amount_irr:1});
         const purchase = {action:'withdraw', reference_id:'web-2', amount_irr:200000};
@@ -182,6 +196,7 @@ const {randomBytes} = require('node:crypto');
         assert.deepEqual(await wallet(200, purchase), paid);
         assert.deepEqual(await wallet(200), credited);
         assert.equal((await profile()).balance_irr, 400000);
+        assert.equal((await balance(200)).balance_irr, 400000);
 
         await request('api/sms.php?action=send', 401, {method: 'POST'});
         const sms = await request('api/sms.php?action=send', 200, {

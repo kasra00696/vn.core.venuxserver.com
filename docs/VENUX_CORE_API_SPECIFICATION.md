@@ -460,6 +460,22 @@ function callVenuxCore(string $endpoint, array $data = [], ?string $token = null
 
 [تعریف OpenAPI عملیات کیف پول و ورود](core-v1.openapi.yaml) مکمل این سند است. درخواست‌های صدور تکراری همان فاکتور را همراه status، reused، payable و remaining_seconds برمی‌گردانند. payment_url و zaringate_url در وضعیت غیرقابل‌پرداخت null هستند. invoice_url برای مشاهدهٔ نتیجه باقی می‌ماند. برای فاکتور جایگزین پس از انقضا، ابتدا وضعیت سفارش را تطبیق دهید و سپس کلید جدید بسازید.
 
+### استعلام موجودی قابل برداشت
+
+در `POST /api/wallet.php` با `Authorization: Service <client_id>:<key>` و `Content-Type: application/json` فقط شناسه کاربر و اکشن لازم است. مجوز مستقل `wallet.balance` را فقط به سرویس‌های مورد اعتماد بدهید. این مجوز برای استعلام هر کاربر فعال کافی است و اجازه تغییر موجودی نمی‌دهد.
+
+```json
+{"action":"balance","user_id":125}
+```
+
+پاسخ موفق، موجودی قابل برداشت را پس از کسر مبالغ مسدود به ریال برمی‌گرداند. موجودی صفر نیز پاسخ موفق دارد.
+
+```json
+{"success":true,"user_id":125,"balance_irr":200000}
+```
+
+شناسه نامعتبر با ۴۰۰، نبود مجوز با ۴۰۳ و نبود کیف پول یا غیرفعال بودن حساب با ۴۰۴ پاسخ داده می‌شود.
+
 ### واریز و برداشت مستقیم سرویس‌ها
 
 `POST /api/wallet.php` با `Content-Type: application/json` و `Authorization: Service <client_id>:<key>` کار می‌کند. مجوز `wallet.deposit` برای واریز و `wallet.withdraw` برای برداشت مستقل است. سرویس مسئول بررسی مجوز کاربر و مبلغ است. کلید سرویس را فقط در سرور نگه دارید. شارژ آنلاین با `create` و `payment_kind=wallet_topup` پس از تأیید درگاه ثبت می‌شود و نیازی به واریز مجدد ندارد.

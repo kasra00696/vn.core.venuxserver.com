@@ -54,8 +54,8 @@ paths:
         default: {description: 'Invalid request, authorization failure or provider failure'}
   /api/wallet.php:
     post:
-      summary: Post a direct deposit or withdrawal
-      description: Requires wallet.deposit or wallet.withdraw. Retry with the same reference and identical fields.
+      summary: Read available balance or post a deposit or withdrawal
+      description: Requires wallet.balance, wallet.deposit or wallet.withdraw according to action. Retry transfers with the same reference and identical fields.
       security:
         - Service: []
       requestBody:
@@ -64,22 +64,29 @@ paths:
           application/json:
             schema:
               type: object
-              required: [action, user_id, amount_irr, reference_id, description]
+              required: [action, user_id]
+              oneOf:
+                - properties:
+                    action: {enum: [balance]}
+                - required: [amount_irr, reference_id, description]
+                  properties:
+                    action: {enum: [deposit, withdraw]}
               properties:
-                action: {type: string, enum: [deposit, withdraw]}
+                action: {type: string, enum: [balance, deposit, withdraw]}
                 user_id: {type: integer, format: int64, minimum: 1}
                 amount_irr: {type: integer, format: int64, minimum: 1}
                 reference_id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,100}$'}
                 description: {type: string, minLength: 1, maxLength: 250}
       responses:
         '200':
-          description: Original immutable transaction receipt
+          description: Available balance in IRR or original transaction receipt
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   success: {type: boolean}
+                  balance_irr: {type: integer, format: int64, minimum: 0}
                   transaction_id: {type: integer, format: int64}
                   user_id: {type: integer, format: int64}
                   amount_irr: {type: integer, format: int64}

@@ -1,6 +1,13 @@
 <?php
 if (PHP_SAPI !== 'cli') exit;
 
+$fresh->beginTransaction();
+$fresh->exec('UPDATE wallets SET locked_balance_irr=10000 WHERE user_id=1');
+expect(coreWalletBalance($fresh, 1) === 500000, 'Locked funds counted as available');
+$fresh->exec('UPDATE wallets SET locked_balance_irr=balance_irr WHERE user_id=1');
+expect(coreWalletBalance($fresh, 1) === 0, 'Zero balance treated as missing');
+$fresh->rollBack();
+
 // Force two withdrawals to contend for the same funds.
 $fresh->beginTransaction();
 $fresh->query('SELECT id FROM wallets WHERE user_id=1 FOR UPDATE')->fetchColumn();

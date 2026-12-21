@@ -1,6 +1,18 @@
 <?php
 if (!defined('VENUX_CORE')) exit;
 
+function coreWalletBalance(PDO $pdo, int $userId): int
+{
+    $query = $pdo->prepare("SELECT w.balance_irr - w.locked_balance_irr
+        FROM wallets w JOIN users u ON u.id = w.user_id
+        WHERE w.user_id = ? AND u.status = 'active'");
+    $query->execute([$userId]);
+    $balance = $query->fetchColumn();
+    if ($balance === false) throw new DomainException('WALLET_NOT_FOUND');
+    if (filter_var($balance, FILTER_VALIDATE_INT) === false) throw new DomainException('WALLET_UNAVAILABLE');
+    return (int)$balance;
+}
+
 // Caller holds the wallet row lock inside the same transaction as the receipt.
 function corePostWalletEntry(PDO $pdo, array $wallet, int $delta, string $type, string $client,
     string $reference, string $description, ?string $authority = null): int

@@ -128,7 +128,7 @@ php -r '$key = bin2hex(random_bytes(32)); echo "VENUX_API_SECRET=$key\nVNSERVER_
 
 ## کیف پول سرویس‌ها
 
-مسیر `POST /api/wallet.php` فقط `deposit` و `withdraw` را می‌پذیرد. [قرارداد درخواست و پاسخ](docs/VENUX_CORE_API_SPECIFICATION.md) و [OpenAPI](docs/core-v1.openapi.yaml) را ببینید. پرداخت آنلاین همچنان با صدور فاکتور و تأیید درگاه انجام می‌شود.
+مسیر `POST /api/wallet.php` `balance`، `deposit` و `withdraw` را می‌پذیرد. [قرارداد درخواست و پاسخ](docs/VENUX_CORE_API_SPECIFICATION.md) و [OpenAPI](docs/core-v1.openapi.yaml) را ببینید. پرداخت آنلاین همچنان با صدور فاکتور و تأیید درگاه انجام می‌شود.
 
 ### ارتقای نسخهٔ ۲۰۲۶/۱۲/۲۱
 
@@ -147,5 +147,5 @@ php scripts/migrate.php apply /home/venuxserver/public_html/core.venuxserver.com
 php scripts/migrate.php check /home/venuxserver/public_html/core.venuxserver.com/config/database_credentials.php
 ```
 
-4. مجوزهای منسوخ را از `config/integrations.local.php` نصب‌شده بردارید. فقط به سرویس‌های مورد اعتماد و به اندازه نیاز `wallet.deposit` یا `wallet.withdraw` بدهید. این مجوزها بدون توکن کاربر روی حساب فعال عمل می‌کنند.
+4. مجوزهای منسوخ را از `config/integrations.local.php` نصب‌شده بردارید. فقط به سرویس‌های مورد اعتماد و به اندازه نیاز `wallet.balance`، `wallet.deposit` یا `wallet.withdraw` بدهید. این مجوزها بدون توکن کاربر روی حساب فعال عمل می‌کنند.
 5. پس از موفقیت بررسی، Deploy HEAD Commit را اجرا کنید و کلاینت‌های به‌روز را فعال کنید. زمان‌بندی تمدید، تأیید رضایت کاربر، محاسبه بازپرداخت و جبران برداشت سفارش ناموفق با کلاینت است. برای جبران، واریز مستقل با شناسه یکتای خودش ثبت کنید.

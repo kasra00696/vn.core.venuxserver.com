@@ -126,6 +126,9 @@ async function main() {
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
                 'permissions' => ['invoices.create', 'invoices.read', 'wallet.topup', 'wallet.deposit', 'wallet.withdraw', 'sms.send', 'sms.credit', 'sms.status'],
                 'payment_callbacks' => ['https://shop.example.test/payment'],
+            ], 'reader' => [
+                'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
+                'permissions' => ['wallet.balance'],
             ], 'creditonly' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
                 'permissions' => ['wallet.deposit'],
