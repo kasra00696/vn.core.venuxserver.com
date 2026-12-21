@@ -30,4 +30,7 @@ git ls-files -z -- \
         --exclude='modules_status.json' --exclude='error_log' \
         ./ "$destination/"
 
+# The file-list sync does not remove retired handlers.
+rm -f -- "$destination/includes/wallet_orders.php" "$destination/includes/wallet_renewals.php" "$destination/includes/invoice_refund.php"
+
 rsync --chmod=F644 "$manifest" "$destination/config/release.php"

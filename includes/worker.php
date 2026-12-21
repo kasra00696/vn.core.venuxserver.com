@@ -2,7 +2,6 @@
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/operations.php';
-require_once __DIR__ . '/wallet_orders.php';
 require_once __DIR__ . '/schema_migrations.php';
 
 $run = null;
@@ -19,7 +18,6 @@ try {
         $pdo->prepare("INSERT INTO core_operation_runs(release_id) VALUES (?)")->execute([coreReleaseId()]);
         $run = $pdo->lastInsertId();
         $smsErrors = 0;
-        coreReleaseExpiredOrders($pdo);
         $batch = coreReviewPayments($pdo);
         $jobs = $pdo->query("SELECT j.invoice_id, j.provider_local_id, j.attempts, i.invoice_num, i.amount_irr, i.payment_ref_id, i.user_id
             FROM invoice_notification_jobs j JOIN invoices i ON i.id = j.invoice_id

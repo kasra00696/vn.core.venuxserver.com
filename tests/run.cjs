@@ -124,8 +124,11 @@ async function main() {
         writeFileSync(join(sandbox, 'config', 'integrations.local.php'), `<?php
             return ['testshop' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
-                'permissions' => ['invoices.create', 'invoices.read', 'wallet.topup', 'wallet.renewal', 'sms.send'],
+                'permissions' => ['invoices.create', 'invoices.read', 'wallet.topup', 'wallet.deposit', 'wallet.withdraw', 'sms.send', 'sms.credit', 'sms.status'],
                 'payment_callbacks' => ['https://shop.example.test/payment'],
+            ], 'creditonly' => [
+                'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
+                'permissions' => ['wallet.deposit'],
             ]];
         `);
         await browserChecks();

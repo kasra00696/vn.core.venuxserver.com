@@ -126,12 +126,26 @@ php -r '$key = bin2hex(random_bytes(32)); echo "VENUX_API_SECRET=$key\nVNSERVER_
 
 [مراحل انتشار، بررسی Worker و بازگشت](docs/RELEASE-20261215.md) و [قرارداد عملیات جدید](docs/core-v1.openapi.yaml) را ببینید. پیش از Deploy این نسخه اجرای migration لازم است. تست‌ها از طریق GitHub Actions اجرا می‌شوند. انتشار همچنان دستی است.
 
-## تمدید خودکار سرویس از کیف پول
+## کیف پول سرویس‌ها
 
-در `/api/invoices.php` چهار عملیات `wallet_renewal_enable`، `wallet_renewal_disable`، `wallet_renewal_charge` و `wallet_renewal_verify` با `POST` و احراز هویت سرویس دارای مجوز `wallet.renewal` در دسترس‌اند. این مجوز را فقط برای کلاینت مجاز در تنظیمات خصوصی هسته تعریف کنید.
+مسیر `POST /api/wallet.php` فقط `deposit` و `withdraw` را می‌پذیرد. [قرارداد درخواست و پاسخ](docs/VENUX_CORE_API_SPECIFICATION.md) و [OpenAPI](docs/core-v1.openapi.yaml) را ببینید. پرداخت آنلاین همچنان با صدور فاکتور و تأیید درگاه انجام می‌شود.
 
-قبل از Deploy هسته، مهاجرت `20261218_wallet_renewals.sql` را با `php scripts/migrate.php apply` از مسیر checkout هسته و با فایل اعتبارنامهٔ نصب‌شده اجرا کنید.
+### ارتقای نسخهٔ ۲۰۲۶/۱۲/۲۱
 
-- فعال‌سازی و غیرفعال‌سازی به `user_id`، `service_id` و `user_token` فعال همان کاربر نیاز دارند. فعال‌سازی سقف ریالی را در `amount_irr` و اولین سررسید مجاز را در `due_date` با قالب `YYYY-MM-DD` می‌گیرد.
-- برداشت به `user_id`، `service_id`، `amount_irr` و `due_date` نیاز دارد. کلاینت می‌تواند بازهٔ صدور زودهنگام فاکتور را در `lead_days` بفرستد تا برداشت از زمان صدور فاکتور ممکن باشد. مقدار پیش‌فرض این فیلد صفر است. برداشت، ثبت دفترکل و صدور رسید هسته در یک تراکنش انجام می‌شوند. تکرار درخواست همان سرویس و همان دوره رسید قبلی را برمی‌گرداند.
-- استعلام با همان چهار فیلد و بدون برداشت، شمارهٔ فاکتور هسته، وضعیت `paid` و مشخصات منطبق را برمی‌گرداند. پنل فروش پس از این تأیید، همان فاکتور تمدید مشتری را پرداخت‌شده می‌کند.
+1. پیش از Update from Remote، عملیات قدیمی کیف پول و تمدید خودکار را در سرویس‌های متصل متوقف کنید. سفارش‌های در جریان را با نسخه قبلی تسویه یا آزاد کنید. برای رزروهای منقضی، پردازشگر قبلی را اجرا کنید. هیچ پرداخت قبلی را با شناسه‌ای جدید تکرار نکنید.
+2. از دیتابیس پشتیبان بگیرید. در زمان گذار نوشتن در کیف پول را متوقف نگه دارید. هر دو شمارش زیر باید صفر باشند. مهاجرت در صورت وجود رزرو یا مبلغ مسدود متوقف می‌شود. سوابق قدیمی را حذف یا موجودی را دستی صفر نکنید.
+
+```sql
+SELECT COUNT(*) FROM core_wallet_orders WHERE state='reserved';
+SELECT COUNT(*) FROM wallets WHERE locked_balance_irr<>0;
+```
+
+3. پس از Update from Remote و قبل از Deploy HEAD Commit، از ریشه checkout اجرا کنید.
+
+```sh
+php scripts/migrate.php apply /home/venuxserver/public_html/core.venuxserver.com/config/database_credentials.php
+php scripts/migrate.php check /home/venuxserver/public_html/core.venuxserver.com/config/database_credentials.php
+```
+
+4. مجوزهای منسوخ را از `config/integrations.local.php` نصب‌شده بردارید. فقط به سرویس‌های مورد اعتماد و به اندازه نیاز `wallet.deposit` یا `wallet.withdraw` بدهید. این مجوزها بدون توکن کاربر روی حساب فعال عمل می‌کنند.
+5. پس از موفقیت بررسی، Deploy HEAD Commit را اجرا کنید و کلاینت‌های به‌روز را فعال کنید. زمان‌بندی تمدید، تأیید رضایت کاربر، محاسبه بازپرداخت و جبران برداشت سفارش ناموفق با کلاینت است. برای جبران، واریز مستقل با شناسه یکتای خودش ثبت کنید.

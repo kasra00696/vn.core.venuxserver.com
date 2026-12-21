@@ -6,7 +6,7 @@ if (!defined('VENUX_CORE')) {
 $escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $status = $invoice ? invoiceStatus($invoice) : '';
 $invoiceStatuses = ['pending' => 'در انتظار', 'paid' => 'پرداخت‌شده', 'expired' => 'مهلت پرداخت پایان یافته', 'failed' => 'ناموفق', 'canceled' => 'لغوشده'];
-$transactionTypes = ['service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'manual_deposit' => 'افزایش موجودی', 'manual_withdrawal' => 'کاهش موجودی'];
+$transactionTypes = ['deposit'=>'واریز سرویس', 'withdraw'=>'برداشت سرویس', 'service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'manual_deposit' => 'افزایش موجودی', 'manual_withdrawal' => 'کاهش موجودی'];
 require __DIR__ . '/../../../includes/public_theme.php';
 ?>
 <!doctype html>
@@ -73,7 +73,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
             <strong class="wallet-balance"><?= $escape(coreToman($balance)) ?></strong>
             <?php endif; ?>
         <?php endif; ?>
-        <?php if (!empty($reserved)): ?><p>رزرو سفارش‌ها <?= $escape(coreToman($reserved)) ?></p><?php endif; ?>
+        <?php if (!empty($reserved)): ?><p>مبلغ مسدود <?= $escape(coreToman($reserved)) ?></p><?php endif; ?>
     </header>
     <section class="wallet-panel" aria-label="پرداخت و رسید شارژ">
         <?php if ($error !== ''): ?>
@@ -148,7 +148,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                 <label>تا تاریخ <input type="date" name="through" value="<?= $escape($historyThrough) ?>"></label>
                 <label>نوع تراکنش <select name="type">
                     <option value="">همه</option>
-                    <?php foreach (['service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'market_purchase' => 'خرید مارکت', 'admin_adjustment' => 'اصلاح دستی'] as $value => $label): ?>
+                    <?php foreach (['deposit'=>'واریز سرویس', 'withdraw'=>'برداشت سرویس', 'service_refund'=>'بازگشت وجه', 'gateway_deposit' => 'شارژ درگاه', 'service_purchase' => 'خرید سرویس', 'market_purchase' => 'خرید مارکت', 'admin_adjustment' => 'اصلاح دستی'] as $value => $label): ?>
                         <option value="<?= $value ?>" <?= $historyType === $value ? 'selected' : '' ?>><?= $escape($label) ?></option>
                     <?php endforeach; ?>
                 </select></label>

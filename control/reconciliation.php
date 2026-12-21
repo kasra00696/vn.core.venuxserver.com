@@ -34,7 +34,7 @@ if ($walletIssues===null || $paymentIssues===null || $queue===null) {
             <b>کاربر <?= (int)$issue['user_id'] ?></b>
             <span>مانده <?= coreToman((int)$issue['balance_irr']) ?></span>
             <span>دفترکل <?= $issue['expected']===null?'بدون سابقه':coreToman((int)$issue['expected']) ?></span>
-            <span>مسدود <?= coreToman((int)$issue['locked_balance_irr']) ?> · رزرو <?= coreToman((int)$issue['reserved']) ?></span>
+            <span>مسدود <?= coreToman((int)$issue['locked_balance_irr']) ?></span>
         </div>
     <?php endforeach; ?>
 </section>

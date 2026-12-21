@@ -62,8 +62,8 @@ $totals = readControlData('finance-totals', static function () use ($pdo): array
         FROM invoices i JOIN invoice_integrations m ON m.invoice_id = i.id
         WHERE i.status = 'paid' AND m.payment_kind = 'order'")->fetchColumn();
     $ledger = $pdo->query("SELECT COUNT(*) AS entries,
-        COALESCE(SUM(CASE WHEN type = 'gateway_deposit' THEN amount ELSE 0 END), 0) AS deposits,
-        COALESCE(SUM(CASE WHEN amount < 0 AND type IN ('service_purchase','market_purchase') THEN -amount ELSE 0 END), 0) AS purchases,
+        COALESCE(SUM(CASE WHEN type IN ('gateway_deposit','deposit') THEN amount ELSE 0 END), 0) AS deposits,
+        COALESCE(SUM(CASE WHEN amount < 0 AND type IN ('service_purchase','market_purchase','withdraw') THEN -amount ELSE 0 END), 0) AS purchases,
         COALESCE(SUM(CASE WHEN type = 'service_refund' THEN amount ELSE 0 END), 0) AS refunds,
         COALESCE(SUM(CASE WHEN type = 'admin_adjustment' THEN amount ELSE 0 END), 0) AS adjustments
         FROM wallet_transactions")->fetch();
@@ -229,7 +229,7 @@ require_once __DIR__ . '/layout_header.php';
     <!-- کارت ۲: کل واریز و شارژها -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع شارژ از درگاه</span>
+            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع شارژ از درگاه و سرویس‌ها</span>
             <span class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 11l5-5m0 0l5 5m-5-5v12"></path></svg>
             </span>
@@ -246,14 +246,14 @@ require_once __DIR__ . '/layout_header.php';
     <!-- کارت ۳: کل خریدها و خدمات -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold text-[var(--text-muted)]">خریدهای پرداخت‌شده از کیف پول</span>
+            <span class="text-xs font-bold text-[var(--text-muted)]">خرید و برداشت از کیف پول</span>
             <span class="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path></svg>
             </span>
         </div>
         <div class="my-2">
             <span class="text-2xl font-black text-[var(--text-primary)] font-mono"><?= controlMetric($totalPurchasesToman, 'finance-totals'); ?></span>
-            <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان خرید از موجودی کیف پول</span>
+            <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان کسر از موجودی کیف پول</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
             براساس دفتر تراکنش‌های کیف پول
@@ -300,6 +300,8 @@ require_once __DIR__ . '/layout_header.php';
 
         <select aria-label="نوع تراکنش" name="type" onchange="this.form.submit()" class="text-xs py-2.5 px-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none">
             <option value="all" <?= $filterType === 'all' ? 'selected' : ''; ?>>همه انواع تراکنش</option>
+            <option value="deposit" <?= $filterType === 'deposit' ? 'selected' : ''; ?>>واریز سرویس</option>
+            <option value="withdraw" <?= $filterType === 'withdraw' ? 'selected' : ''; ?>>برداشت سرویس</option>
             <option value="gateway_deposit" <?= $filterType === 'gateway_deposit' ? 'selected' : ''; ?>>واریز درگاه بانکی</option>
             <option value="service_purchase" <?= $filterType === 'service_purchase' ? 'selected' : ''; ?>>خرید سرور / سرویس</option>
             <option value="market_purchase" <?= $filterType === 'market_purchase' ? 'selected' : ''; ?>>خرید از مارکت</option>
@@ -387,6 +389,8 @@ require_once __DIR__ . '/layout_header.php';
                             <td data-column="نوع تراکنش" data-detail class="py-3 text-center align-middle">
                                 <?php
                                     $typeBadge = [
+                                        'deposit' => ['class'=>'bg-emerald-500/10 text-emerald-600','label'=>'واریز سرویس'],
+                                        'withdraw' => ['class'=>'bg-blue-500/10 text-blue-600','label'=>'برداشت سرویس'],
                                         'gateway_deposit'  => ['class' => 'bg-emerald-500/10 text-emerald-600', 'label' => 'واریز درگاه'],
                                         'service_purchase' => ['class' => 'bg-blue-500/10 text-blue-600',       'label' => 'خرید سرویس'],
                                         'market_purchase'  => ['class' => 'bg-purple-500/10 text-purple-600',   'label' => 'خرید مارکت'],

@@ -7,7 +7,7 @@ servers:
 paths:
   /api/invoices.php:
     post:
-      summary: Issue or check an invoice, or change a wallet order
+      summary: Issue or check an invoice
       security:
         - Service: []
       parameters:
@@ -16,14 +16,13 @@ paths:
           required: true
           schema:
             type: string
-            enum: [create, status, verify, wallet_reserve, wallet_capture, wallet_release, wallet_deduct, wallet_refund]
+            enum: [create, status, verify]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               anyOf:
-                - $ref: '#/components/schemas/WalletOrder'
                 - type: object
                   required: [amount_irr, callback_url]
                   properties:
@@ -39,7 +38,7 @@ paths:
                     invoice_num: {type: string}
       responses:
         '200':
-          description: Current invoice or wallet order state
+          description: Current invoice state
           content:
             application/json:
               schema:
@@ -51,10 +50,48 @@ paths:
                   remaining_seconds: {type: integer}
                   payable: {type: boolean}
                   reused: {type: boolean}
-                  balance_irr: {type: integer}
-                  locked_balance_irr: {type: integer}
-        '409': {description: Order state, balance or idempotency conflict}
-        default: {description: Invalid request, authorization failure or provider failure}
+        '409': {description: Invoice conflict}
+        default: {description: 'Invalid request, authorization failure or provider failure'}
+  /api/wallet.php:
+    post:
+      summary: Post a direct deposit or withdrawal
+      description: Requires wallet.deposit or wallet.withdraw. Retry with the same reference and identical fields.
+      security:
+        - Service: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, user_id, amount_irr, reference_id, description]
+              properties:
+                action: {type: string, enum: [deposit, withdraw]}
+                user_id: {type: integer, format: int64, minimum: 1}
+                amount_irr: {type: integer, format: int64, minimum: 1}
+                reference_id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,100}$'}
+                description: {type: string, minLength: 1, maxLength: 250}
+      responses:
+        '200':
+          description: Original immutable transaction receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  transaction_id: {type: integer, format: int64}
+                  user_id: {type: integer, format: int64}
+                  amount_irr: {type: integer, format: int64}
+                  balance_before: {type: integer, format: int64}
+                  balance_after: {type: integer, format: int64}
+                  reference_id: {type: string}
+        '400': {description: Invalid fields or action}
+        '403': {description: Missing service permission}
+        '404': {description: Active account or wallet missing}
+        '405': {description: POST required}
+        '409': {description: 'Insufficient funds, unavailable wallet or conflicting reference'}
+        '503': {description: Temporary failure}
   /api/auth.php:
     post:
       summary: Sign in, exchange a PKCE code, or revoke a user token
@@ -99,12 +136,3 @@ components:
       in: header
       name: Authorization
       description: Service client_id followed by a colon and the service key
-  schemas:
-    WalletOrder:
-      type: object
-      required: [client_order_id, user_id, amount_irr]
-      properties:
-        client_order_id: {type: string, maxLength: 64}
-        user_id: {type: integer, minimum: 1}
-        amount_irr: {type: integer, minimum: 10, multipleOf: 10}
-        token: {type: string, description: Required for reserve and deduct}

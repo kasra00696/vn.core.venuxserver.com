@@ -5,14 +5,12 @@ if (!defined('VENUX_CORE')) exit;
 function coreBalanceExceptions(PDO $pdo): array
 {
     return $pdo->query("SELECT w.user_id,w.balance_irr,w.locked_balance_irr,
-        CAST(first_tx.balance_after AS DECIMAL(24,0))-first_tx.amount+t.net expected,
-        COALESCE(h.total,0) reserved
+        CAST(first_tx.balance_after AS DECIMAL(24,0))-first_tx.amount+t.net expected
         FROM wallets w LEFT JOIN (
             SELECT wallet_id,MIN(id) first_id,SUM(amount) net FROM wallet_transactions GROUP BY wallet_id
         ) t ON t.wallet_id=w.id
         LEFT JOIN wallet_transactions first_tx ON first_tx.id=t.first_id
-        LEFT JOIN (SELECT wallet_id,SUM(amount) total FROM core_wallet_orders WHERE state='reserved' GROUP BY wallet_id) h ON h.wallet_id=w.id
-        HAVING expected<>balance_irr OR reserved<>locked_balance_irr OR (expected IS NULL AND balance_irr<>0)
+        HAVING expected<>balance_irr OR locked_balance_irr<>0 OR (expected IS NULL AND balance_irr<>0)
         ORDER BY w.user_id LIMIT 101")->fetchAll();
 }
 

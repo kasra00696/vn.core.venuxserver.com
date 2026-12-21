@@ -89,7 +89,7 @@ const {randomBytes} = require('node:crypto');
         }
         await check('login.php');
         await submit({username:'webtester@example.test',password:process.env.WEB_TEST_PASSWORD});
-        console.log('Checking payment, wallet renewal and SMS APIs');
+        console.log('Checking payment, wallet transfers and SMS APIs');
         await saveSettings('control/settings.php', 'zarinpal_merchant_id', {
             zarinpal_merchant_id: 'test-merchant', zarinpal_mode: 'sandbox',
         });
@@ -137,25 +137,50 @@ const {randomBytes} = require('node:crypto');
         assert.equal((await status.json()).status, 'paid');
         assert.equal((await profile()).balance_irr, 500000);
 
-        const due = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
-        const renewal = {service_id: 7, user_id: user.id, amount_irr: 100000, due_date: due};
-        async function renew(action, status, data = {}, headers = service) {
-            return (await request('api/invoices.php?action=wallet_renewal_' + action, status, {
-                method: 'POST', headers, data: {...renewal, ...data},
-            })).json();
+        const verified = await request('api/invoices.php?action=verify', 200, {
+            method:'POST', headers:service, data:{invoice_num: invoice},
+        });
+        assert.equal((await verified.json()).status, 'paid');
+        await request('api/auth.php?action=register', 201, {method:'POST', data:{
+            username:'api'+id, email:'api'+id+'@example.test', display_name:'API Person', password,
+        }});
+        await request('api/auth.php?action=update_profile', 200, {
+            method:'POST', headers:bearer, data:{display_name:'Updated Person'},
+        });
+        await request('api/auth.php?action=exchange_code', 401, {method:'POST'});
+        await request('forgot_password.php', 200, {method:'POST', data:{action:'request_otp', identifier:'api'+id+'@example.test'}});
+        for (const action of ['verify_otp','complete_reset']) {
+            await request('forgot_password.php', 400, {method:'POST', data:{action}});
         }
-        await renew('enable', 403, {user_token: otherToken}, {});
-        await renew('enable', 401);
-        await renew('enable', 200, {user_token: otherToken});
-        await renew('verify', 404);
-        assert.equal((await renew('charge', 409)).error_code, 'RENEWAL_TOO_EARLY');
-        const charged = await renew('charge', 200, {lead_days: 3});
-        const receipt = await renew('verify', 200);
-        assert.equal(receipt.invoice_num, charged.invoice_num);
-        await renew('disable', 200, {user_token: otherToken});
-        assert.equal((await renew('charge', 200)).invoice_num, charged.invoice_num);
-        assert.equal((await renew('charge', 409, {amount_irr: 200000})).error_code, 'RENEWAL_MISMATCH');
-        assert.equal((await renew('verify', 409, {amount_irr: 200000})).error_code, 'RENEWAL_MISMATCH');
+        const transfer = {action: 'deposit', user_id: user.id, amount_irr: 100000, reference_id: 'web-1', description: 'test'};
+        async function wallet(status, fields = {}, headers = service) {
+            return (await request('api/wallet.php', status, {method:'POST', headers, data:{...transfer,...fields}})).json();
+        }
+        for (const action of ['wallet_reserve','wallet_capture','wallet_release','wallet_refund','wallet_deduct',
+            'wallet_renewal_enable','wallet_renewal_disable','wallet_renewal_charge','wallet_renewal_verify',
+            'service_refund_preview','service_refund','resize_refund_preview','resize_refund']) {
+            await request('api/invoices.php?action=' + action, 400, {method:'POST', headers: service});
+            await wallet(400, {action});
+        }
+        await request('api/wallet.php?action=deposit', 405, {headers: service});
+        await wallet(403, {}, bearer);
+        await wallet(403, {action:'withdraw'}, {});
+        const creditOnly = {Authorization:'Service creditonly:' + process.env.WEB_TEST_SERVICE_KEY};
+        await wallet(403, {action:'withdraw'}, creditOnly);
+        for (const amount_irr of [0,-1,1.5,true,[], '9223372036854775808']) await wallet(400, {amount_irr});
+        await wallet(404, {user_id: 999999});
+        assert.equal((await profile()).balance_irr, 500000);
+        const credited = await wallet(200);
+        assert.equal(credited.balance_before, 500000);
+        assert.equal(credited.balance_after, 600000);
+        await wallet(409, {action:'withdraw'});
+        await wallet(409, {amount_irr:1});
+        const purchase = {action:'withdraw', reference_id:'web-2', amount_irr:200000};
+        assert.equal((await wallet(409, {...purchase, amount_irr:600001})).error_code, 'INSUFFICIENT_BALANCE');
+        const paid = await wallet(200, purchase);
+        assert.equal(paid.balance_after, 400000);
+        assert.deepEqual(await wallet(200, purchase), paid);
+        assert.deepEqual(await wallet(200), credited);
         assert.equal((await profile()).balance_irr, 400000);
 
         await request('api/sms.php?action=send', 401, {method: 'POST'});
@@ -163,6 +188,14 @@ const {randomBytes} = require('node:crypto');
             method: 'POST', headers: service, data: {receptor: '09123456789', message: 'Test-only message'},
         });
         assert.equal((await sms.json()).success, true);
+        for (const action of ['send_otp','lookup']) {
+            await request('api/sms.php?action=' + action, 200, {method:'POST', headers:service,
+                data:{receptor:'09123456789', template:'fixtureverify', code:'123456'}});
+        }
+        for (const action of ['account_info', 'credit', 'status&message_id=12345']) {
+            const response = await request('api/sms.php?action=' + action, 200, {headers:service});
+            assert.equal((await response.json()).success, true);
+        }
         await check('control/modules.php');
         const smsModule = page.locator('form').filter({has: page.locator('[name=module_id][value=sms_kavenegar]')});
         const csrf_token = await smsModule.locator('[name=csrf_token]').inputValue();

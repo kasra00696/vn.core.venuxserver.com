@@ -27,6 +27,10 @@ function testDatabase(string $name): PDO
 }
 
 $fresh = testDatabase(DB_NAME);
+if (($argv[1] ?? '') === '--withdraw') {
+    echo json_encode(coreWalletTransfer($fresh, 'test', 'withdraw', 1, 300000, $argv[2], 'race'), JSON_THROW_ON_ERROR);
+    exit;
+}
 if (($argv[1] ?? '') === '--adjust') {
     echo json_encode(adjustWalletBalance($fresh, ['id' => 1, 'username' => 'operator'], 1, 10000, 'Test', $argv[2], 0), JSON_THROW_ON_ERROR);
     exit;
@@ -54,6 +58,14 @@ $upgrade->exec("INSERT INTO wallets (user_id, balance_irr) VALUES (1, 12345)");
 $legacyToken = str_repeat('a', 64);
 $upgrade->prepare("INSERT INTO user_tokens (user_id, token, token_type, expires_at) VALUES (1, ?, 'bearer', DATE_ADD(NOW(), INTERVAL 1 DAY))")
     ->execute([$legacyToken]);
+$upgrade->exec('UPDATE wallets SET locked_balance_irr=100 WHERE user_id=1');
+try {
+    applyCoreMigrations($upgrade);
+    throw new RuntimeException('Outstanding holds must block migration');
+} catch (RuntimeException $error) {
+    expect(str_contains($error->getMessage(), '20261221_wallet_api.sql'), 'Unexpected migration failure: '.$error->getMessage());
+}
+$upgrade->exec('UPDATE wallets SET locked_balance_irr=0 WHERE user_id=1');
 applyCoreMigrations($upgrade);
 expect(activeCoreUserId($upgrade, $legacyToken) === 1, 'Existing token stopped working after migration.');
 expect($upgrade->query('SELECT token FROM user_tokens')->fetchColumn() === coreTokenDigest($legacyToken), 'Legacy token was left in plaintext.');
@@ -179,8 +191,7 @@ expect($fresh->query("SELECT status FROM sms_logs WHERE kavenegar_message_id = '
     'Delivery history did not use the reported status.');
 require __DIR__ . '/identity.php';
 require __DIR__ . '/contracts.php';
-require __DIR__ . '/wallet_orders.php';
+require __DIR__ . '/wallet.php';
 require __DIR__ . '/operations.php';
 require __DIR__ . '/reports.php';
-require __DIR__ . '/invoice_refund.php';
-echo "Schema, login, TOTP, PKCE, recovery, adjustments, holds, refunds, settlement, reconciliation, queue and SMS passed.\n";
+echo "Schema, login, TOTP, PKCE, recovery, adjustments, wallet transfers, settlement, reconciliation, queue and SMS passed.\n";

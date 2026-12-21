@@ -6,6 +6,7 @@ if (!defined('VENUX_CORE')) {
 
 require_once __DIR__ . '/client_auth.php';
 require_once __DIR__ . '/zarinpal.php';
+require_once __DIR__ . '/wallet.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
 const CORE_WALLET_CLIENT = 'core_wallet';
@@ -162,22 +163,8 @@ function settleCoreInvoice(PDO $pdo, array $invoice): ?array
             $entry->execute([$row['id'], $current['authority']]);
             $alreadyRecorded = (bool)$entry->fetchColumn();
             if (!$alreadyRecorded) {
-                $balance = (int)$row['balance_irr'];
-                if ($delta > 0) {
-                    if ($delta > PHP_INT_MAX - $balance) {
-                        throw new OverflowException('Wallet balance exceeds the supported range.');
-                    }
-                    $balance += $delta;
-                    $pdo->prepare('UPDATE wallets SET balance_irr = ? WHERE id = ?')->execute([$balance, $row['id']]);
-                }
-
-                $pdo->prepare('INSERT INTO wallet_transactions
-                    (wallet_id, amount, balance_after, type, service_source, reference_id, authority_code, description)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([
-                        $row['id'], $delta, $balance, $delta > 0 ? 'gateway_deposit' : 'service_purchase',
-                        $current['client_id'], $result['ref_id'], $current['authority'], $current['description'],
-                    ]);
+                corePostWalletEntry($pdo, $row, $delta, $delta > 0 ? 'gateway_deposit' : 'service_purchase',
+                    $current['client_id'], $result['ref_id'], (string)$current['description'], $current['authority']);
             }
         }
 

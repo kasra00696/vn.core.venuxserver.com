@@ -168,11 +168,11 @@ $userDepositsToman = null;
 $userPurchasesToman = null;
 if ($canViewFinance && $walletId > 0) {
     try {
-        $s1 = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE wallet_id = ? AND type = 'gateway_deposit'");
+        $s1 = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE wallet_id = ? AND type IN ('gateway_deposit','deposit')");
         $s1->execute([$walletId]);
         $userDepositsToman = (int)($s1->fetchColumn() / 10);
 
-        $s2 = $pdo->prepare("SELECT COALESCE(ABS(SUM(amount)), 0) FROM wallet_transactions WHERE wallet_id = ? AND amount < 0 AND type IN ('service_purchase','market_purchase')");
+        $s2 = $pdo->prepare("SELECT COALESCE(ABS(SUM(amount)), 0) FROM wallet_transactions WHERE wallet_id = ? AND amount < 0 AND type IN ('service_purchase','market_purchase','withdraw')");
         $s2->execute([$walletId]);
         $userPurchasesToman = (int)($s2->fetchColumn() / 10);
     } catch (Exception $e) {
@@ -331,7 +331,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
     <!-- خرید از موجودی کیف پول و خدمات -->
     <div class="p-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm flex flex-col justify-between">
         <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع خریدها</span>
+            <span class="text-xs font-bold text-[var(--text-muted)]">مجموع خرید و برداشت</span>
             <span class="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path></svg>
             </span>
@@ -341,7 +341,7 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
             <span class="text-xs text-[var(--text-muted)] block mt-0.5">تومان خدمات مصرفی</span>
         </div>
         <div class="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-            مبلغ کسرشده برای خرید سرویس
+            مبلغ کسرشده توسط سرویس‌ها
         </div>
     </div>
 

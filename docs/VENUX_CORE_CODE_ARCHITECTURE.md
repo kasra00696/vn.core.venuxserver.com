@@ -90,6 +90,7 @@ core.venuxserver.com/
 │   └── layout_footer.php
 ├── api/                         # اندپوینت‌های خالص وب‌سرویس RESTful
 │   ├── auth.php                 # وب‌سرویس خالص ورود، ثبت‌نام، وریفای توکن و پروفایل
+│   ├── wallet.php               # واریز و برداشت مستقیم سرویس‌ها
 │   ├── invoices.php             # وب‌سرویس ایجاد و استعلام فاکتور زرین‌پال
 │   └── sms.php                  # وب‌سرویس ارسال پیامک متنی و OTP
 ├── assets/                      # فایل‌های استاتیک، فونت، استایل Dark/Cyberpunk و JS
@@ -122,13 +123,15 @@ core.venuxserver.com/
 * `id`: شناسه یکتا
 * `user_id`: ارجاع به جدول کاربران (یکتا - هر کاربر دقیقاً یک کیف پول دارد)
 * `balance_irr`: مانده قطعی موجودی به **ریال** (BIGINT UNSIGNED)
-* `locked_balance_irr`: موجودی مسدودشده برای سفارشات در جریان
+* `locked_balance_irr`: فیلد تاریخی، پس از مهاجرت باید صفر باشد
+
+جدول `core_wallet_requests` برای هر جفت شناسه سرویس و شناسه درخواست، یک رسید دفترکل نگه می‌دارد.
 
 ### ۳.۲. جدول `wallet_transactions` (دفترکل مالی تغییرناپذیر - Immutable Ledger)
 در این جدول هیچ رکوردی ویرایش یا حذف نمی‌شود. هرگونه شارژ، خرید یا تنظیم دستی مدیر به عنوان یک رویداد قطعی ثبت می‌گردد:
 * `amount`: مبلغ تراکنش (مثبت برای افزایش موجودی / منفی برای خرید سرویس)
 * `balance_after`: مانده قطعی کیف پول دقیقاً بلافاصله پس از اعمال این تراکنش (جهت حسابرسی دقیق و ضد تقلب)
-* `type`: نوع تراکنش (`gateway_deposit`, `service_purchase`, `admin_adjustment`, `refund`)
+* `type`: نوع تراکنش (`gateway_deposit`, `service_purchase`, `admin_adjustment`, `service_refund`, `deposit`, `withdraw`)
 * `service_source`: شناسه سرویس یا سایت ایجادکننده تراکنش (`core`, `testcore`, `store`, ...)
 * `reference_id`: کد رهگیری بانکی شاپرک یا شماره فاکتور
 * `authority_code`: کد اتوریتی اختصاصی درگاه زرین‌پال

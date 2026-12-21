@@ -37,7 +37,7 @@ $invoiceOffset = ($invoicePage - 1) * 50;
 $historyFrom = coreDateFilter($_GET['from'] ?? null);
 $historyThrough = coreDateFilter($_GET['through'] ?? null);
 $historyType = $_GET['type'] ?? '';
-$historyType = in_array($historyType, ['gateway_deposit', 'service_refund', 'service_purchase', 'market_purchase', 'admin_adjustment'], true) ? $historyType : '';
+$historyType = in_array($historyType, ['deposit', 'withdraw', 'gateway_deposit', 'service_refund', 'service_purchase', 'market_purchase', 'admin_adjustment'], true) ? $historyType : '';
 $historyStatus = $_GET['status'] ?? '';
 $historyStatus = in_array($historyStatus, ['paid', 'pending', 'expired', 'failed', 'canceled'], true) ? $historyStatus : '';
 $historyFilters = ['from' => $historyFrom, 'through' => $historyThrough, 'type' => $historyType, 'status' => $historyStatus];
