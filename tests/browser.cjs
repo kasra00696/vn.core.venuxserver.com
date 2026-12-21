@@ -289,7 +289,7 @@ const {randomBytes} = require('node:crypto');
             const data = {user_id:user.id, ...fields, action};
             return (await request(endpoint, status, {method:'POST', headers, data})).json();
         }
-        await request('api/system.php?resource=auth',403,{method:'POST',headers:sys,data:{action:'profile',user_id:user.id}});
+        await request('api/system.php?resource=auth',400,{method:'POST',headers:sys,data:{action:'profile',user_id:user.id}});
         await systemWallet('balance', 401, {}, service);
         await systemWallet('balance', 401, {}, bearer);
         await systemWallet('balance', 401, {}, {Authorization:'System vns_'+'0'.repeat(64)});
@@ -314,18 +314,13 @@ const {randomBytes} = require('node:crypto');
         await check('control/system_keys.php');
         await issue.locator('[name=label]').fill('Invoice management');
         await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
-        for (const scope of ['invoices.create','invoices.status','invoices.list','invoices.verify','auth.profile']) {
+        for (const scope of ['invoices.create','invoices.status','invoices.list','invoices.verify']) {
             await issue.locator('[value="'+scope+'"]').check();
         }
         await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
         const management = {Authorization:'System '+await page.locator('#new-key').inputValue({timeout:3000})};
         await systemWallet('deposit',403,credit,management);
-        const profileResponse = await request('api/system.php?resource=auth',200,{
-            method:'POST',headers:management,data:{action:'profile',user_id:user.id},
-        });
-        const offline = (await profileResponse.json()).user;
-        assert.equal(Number(offline.id),Number(user.id));
-        assert.equal(offline.password_hash,undefined);
+        await systemWallet('balance',403,{},management);
         async function systemInvoice(action, fields={}, code=200) {
             return (await request('api/system.php?resource=invoices',code,{
                 method:'POST',headers:management,data:{user_id:user.id,action,...fields},

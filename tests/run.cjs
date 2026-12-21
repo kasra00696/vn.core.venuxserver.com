@@ -154,7 +154,7 @@ async function main() {
             register_shutdown_function(static function () {
                 if (http_response_code() !== 401) throw new RuntimeException('Expired key accepted');
             });
-            authorizeSystemRequest($pdo, 'auth.profile', 1);
+            authorizeSystemRequest($pdo, 'invoices.list', 1);
         `], {env: webEnv, stdio: ['ignore', 'pipe', 'inherit']});
         console.log('Checking the operations worker');
         run(php, [...phpArgs, '-d', 'auto_prepend_file=tests/web_fixture.php', 'scripts/process_operations.php'], { env: webEnv });
