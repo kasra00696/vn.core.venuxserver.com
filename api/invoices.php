@@ -1,6 +1,6 @@
 <?php
 
-define('VENUX_CORE', true);
+if (!defined('VENUX_CORE')) define('VENUX_CORE', true);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 require_once __DIR__ . '/../includes/client_auth.php';
@@ -24,7 +24,10 @@ function createInvoice(PDO $pdo, array $client, array $data): array
     $key = trim((string)($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? $data['idempotency_key'] ?? $orderId));
     $kind = (string)($data['payment_kind'] ?? 'order');
     $token = trim((string)($data['user_token'] ?? $data['token'] ?? ''));
-    $userId = $token === '' ? null : activeCoreUserId($pdo, $token);
+    if (defined('CORE_SYSTEM_CLIENT') && $token !== '') {
+        apiError(400, 'Use user_id for system invoices');
+    }
+    $userId = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_USER : ($token === '' ? null : activeCoreUserId($pdo, $token));
 
     if ($token !== '' && $userId === null) {
         apiError(401, 'توکن کاربر نامعتبر است.');
@@ -38,7 +41,8 @@ function createInvoice(PDO $pdo, array $client, array $data): array
     if ($kind === 'wallet_topup' && (!$userId || !in_array('wallet.topup', $client['permissions'], true))) {
         apiError(403, 'شارژ کیف پول به مجوز سرویس و حساب فعال نیاز دارد.');
     }
-    if (!integrationCallbackAllowed($client, 'payment_callbacks', $callback)) {
+    $internal = defined('CORE_SYSTEM_CLIENT') && $client['id'] === 'system.admin' && $callback === '';
+    if (!$internal && !integrationCallbackAllowed($client, 'payment_callbacks', $callback)) {
         apiError(400, 'نشانی بازگشت برای این سرویس ثبت نشده است.');
     }
 
@@ -47,7 +51,7 @@ function createInvoice(PDO $pdo, array $client, array $data): array
 
 function listUserInvoices(PDO $pdo, array $data): array
 {
-    $client = integrationClient('invoices.list');
+    $client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('invoices.list');
     $authenticatedUser = $client ? null : activeCoreUserId($pdo, coreBearerToken());
     if (!$client && $authenticatedUser === null) apiError(401, 'احراز هویت برای فهرست فاکتورها لازم است.');
     $userId = apiListUserId($data, $authenticatedUser);
@@ -95,7 +99,7 @@ try {
             header('Allow: POST');
             apiError(405, 'صدور فاکتور با POST انجام می‌شود.');
         }
-        $client = integrationClient('invoices.create');
+        $client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('invoices.create');
         if (!$client || $client['id'] === CORE_WALLET_CLIENT) {
             apiError(401, 'اعتبارنامه سرویس مجاز لازم است.');
         }
@@ -117,7 +121,7 @@ try {
     if (!in_array($action, ['status', 'verify'], true)) {
         apiError(400, 'عملیات فاکتور نامعتبر است.');
     }
-    $client = integrationClient('invoices.read');
+    $client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('invoices.read');
     $userId = activeCoreUserId($pdo, coreBearerToken());
     if (!$client && $userId === null) {
         apiError(401, 'احراز هویت برای استعلام فاکتور لازم است.');

@@ -1,5 +1,5 @@
 <?php
-define('VENUX_CORE', true);
+if (!defined('VENUX_CORE')) define('VENUX_CORE', true);
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/client_auth.php';
 require_once __DIR__ . '/../includes/wallet.php';
@@ -16,7 +16,7 @@ $action = $data['action'] ?? $_GET['action'] ?? '';
 if (!in_array($action, ['deposit', 'withdraw', 'balance', 'transaction_status', 'transactions'], true)) {
     apiError(400, 'Invalid wallet action');
 }
-$client = integrationClient('wallet.' . $action);
+$client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('wallet.' . $action);
 if (!$client && $action !== 'transactions') apiError(403, 'Service permission required');
 
 try {

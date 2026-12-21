@@ -272,10 +272,76 @@ const {randomBytes} = require('node:crypto');
             method: 'POST', form: {csrf_token, toggle_module: '1', module_id: 'sms_kavenegar', enable: '1'},
         });
 
+        console.log('Checking offline system keys');
+        await check('control/system_keys.php');
+        const issue = page.locator('#issue-key');
+        await issue.locator('[name=label]').fill('Integration test');
+        await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
+        for (const name of ['balance','deposit','withdraw','transaction_status','transactions']) {
+            await issue.locator('[value="wallet.'+name+'"]').check();
+        }
+        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
+        const key = await page.locator('#new-key').inputValue({timeout:3000});
+        const sys = {Authorization:'System '+key};
+        const endpoint = 'api/system.php?resource=wallet';
+        await request('control/system_keys.php',403,{method:'POST',form:{revoke:'1'}});
+        async function systemWallet(action, status, fields = {}, headers = sys) {
+            const data = {user_id:user.id, ...fields, action};
+            return (await request(endpoint, status, {method:'POST', headers, data})).json();
+        }
+        await request('api/system.php?resource=auth',403,{method:'POST',headers:sys,data:{action:'profile',user_id:user.id}});
+        await systemWallet('balance', 401, {}, service);
+        await systemWallet('balance', 401, {}, bearer);
+        await systemWallet('balance', 401, {}, {Authorization:'System vns_'+'0'.repeat(64)});
+        await request('api/system.php?resource=auth', 400, {method:'POST', headers:sys, data:{action:'login'}});
+        await request('api/wallet.php', 403, {method:'POST', headers:sys, data:{action:'balance',user_id:user.id}});
+        assert.equal((await systemWallet('balance', 200)).balance_irr, 400000);
+        const credit = {reference_id:'sys-credit', amount_irr:50000, description:'test'};
+        const first = await systemWallet('deposit', 200, credit);
+        assert.deepEqual(await systemWallet('deposit', 200, credit), first);
+        assert.equal((await systemWallet('transaction_status', 200, {reference_id:'sys-credit'})).transaction_id, first.transaction_id);
+        assert.equal((await systemWallet('withdraw', 200, {...credit, reference_id:'sys-debit'})).balance_after,400000);
+        assert.equal((await systemWallet('transactions', 200)).transactions.length, 2);
+        await check('control/system_keys.php');
+        assert.equal(await page.locator('#new-key').count(),0);
+        assert.ok(!(await page.content()).includes(key));
+        const revoke = page.locator('form').filter({has:page.locator('[name=revoke]')}).first();
+        await request('control/system_keys.php',303,{method:'POST',form:{
+            csrf_token:await revoke.locator('[name=csrf_token]').inputValue(),
+            revoke:await revoke.locator('[name=revoke]').getAttribute('value'),
+        }});
+        await systemWallet('balance',401);
+        await check('control/system_keys.php');
+        await issue.locator('[name=label]').fill('Invoice management');
+        await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
+        for (const scope of ['invoices.create','invoices.status','invoices.list','invoices.verify','auth.profile']) {
+            await issue.locator('[value="'+scope+'"]').check();
+        }
+        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
+        const management = {Authorization:'System '+await page.locator('#new-key').inputValue({timeout:3000})};
+        await systemWallet('deposit',403,credit,management);
+        const profileResponse = await request('api/system.php?resource=auth',200,{
+            method:'POST',headers:management,data:{action:'profile',user_id:user.id},
+        });
+        const offline = (await profileResponse.json()).user;
+        assert.equal(Number(offline.id),Number(user.id));
+        assert.equal(offline.password_hash,undefined);
+        async function systemInvoice(action, fields={}, code=200) {
+            return (await request('api/system.php?resource=invoices',code,{
+                method:'POST',headers:management,data:{user_id:user.id,action,...fields},
+            })).json();
+        }
+        await systemInvoice('status',{invoice_num:invoice},404);
+        const internal = await systemInvoice('create',{amount_irr:100000, client_order_id:'offline-1'});
+        assert.equal((await systemInvoice('status',{client_order_id:'offline-1'})).invoice_num,internal.invoice_num);
+        assert.equal((await systemInvoice('list')).invoices.length,1);
+        assert.equal((await systemInvoice('verify',{invoice_num:internal.invoice_num})).status,'paid');
+        await check('control/system_keys.php');
+
         console.log('Checking admin pages at mobile and desktop widths');
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
-            for (const path of ['index','users','finance','reconciliation','invoices','health','sms','admins','modules',
+            for (const path of ['index','users','finance','reconciliation','invoices','health','sms','admins','system_keys','modules',
                 'settings','account_security','password_reset_settings','api_docs','export_pdf.php?doc=api',
                 'export_pdf.php?doc=code',
                 'user_detail.php?id=' + user.id, 'invoice_detail.php?invoice=' + invoice]) {

@@ -25,6 +25,12 @@
     </a>
     <?php endif; ?>
 
+    <?php if ((getCurrentAdmin()['role'] ?? '') === 'super_admin'): ?>
+    <a href="system_keys.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'system_keys.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
+        <?= getVenuxNavSvg('admins'); ?>
+        <span>کلیدهای سیستم · Admin API Key</span>
+    </a>
+    <?php endif; ?>
     <?php if (hasAdminPermission('admins.view')): ?>
     <a href="admins.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'admins.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
         <?= getVenuxNavSvg('admins'); ?>

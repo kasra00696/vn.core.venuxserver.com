@@ -139,6 +139,23 @@ async function main() {
             ]];
         `);
         await browserChecks();
+        run(php, [...phpArgs, '-r', `
+            require 'config/database.php';
+            require 'includes/system_keys.php';
+            $pdo = getDBConnection();
+            $codes = $pdo->query("SELECT DISTINCT response_code FROM core_system_audit")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array(200, $codes) || !in_array(403, $codes)) throw new RuntimeException('Missing system audit events');
+            $pdo->exec("UPDATE core_system_keys SET expires_at=NOW()-INTERVAL 1 DAY WHERE revoked_at IS NULL");
+            $stmt = $pdo->prepare("UPDATE core_system_keys SET digest=? WHERE revoked_at IS NULL");
+            $key = 'vns_' . bin2hex(random_bytes(32));
+            $stmt->execute([hash('sha256', $key)]);
+            if ($stmt->rowCount() !== 1) throw new RuntimeException('Unexpected number of unrevoked keys');
+            $_SERVER['HTTP_AUTHORIZATION'] = 'System ' . $key;
+            register_shutdown_function(static function () {
+                if (http_response_code() !== 401) throw new RuntimeException('Expired key accepted');
+            });
+            authorizeSystemRequest($pdo, 'auth.profile', 1);
+        `], {env: webEnv, stdio: ['ignore', 'pipe', 'inherit']});
         console.log('Checking the operations worker');
         run(php, [...phpArgs, '-d', 'auto_prepend_file=tests/web_fixture.php', 'scripts/process_operations.php'], { env: webEnv });
         run(php, [...phpArgs, '-r', `
