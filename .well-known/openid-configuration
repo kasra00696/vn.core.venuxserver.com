@@ -1,0 +1,40 @@
+{
+  "issuer": "https://core.venuxserver.com",
+  "authorization_endpoint": "https://core.venuxserver.com/api/oidc.php?action=authorize",
+  "token_endpoint": "https://core.venuxserver.com/api/oidc.php?action=token",
+  "userinfo_endpoint": "https://core.venuxserver.com/api/oidc.php?action=userinfo",
+  "jwks_uri": "https://core.venuxserver.com/api/oidc.php?action=jwks",
+  "introspection_endpoint": "https://core.venuxserver.com/api/oidc.php?action=introspect",
+  "revocation_endpoint": "https://core.venuxserver.com/api/oidc.php?action=revoke",
+  "response_types_supported": [
+    "code"
+  ],
+  "subject_types_supported": [
+    "public"
+  ],
+  "id_token_signing_alg_values_supported": [
+    "RS256"
+  ],
+  "token_endpoint_auth_methods_supported": [
+    "client_secret_post"
+  ],
+  "introspection_endpoint_auth_methods_supported": [
+    "client_secret_post"
+  ],
+  "revocation_endpoint_auth_methods_supported": [
+    "client_secret_post"
+  ],
+  "grant_types_supported": [
+    "authorization_code"
+  ],
+  "code_challenge_methods_supported": [
+    "S256"
+  ],
+  "scopes_supported": [
+    "openid",
+    "profile",
+    "email",
+    "phone"
+  ],
+  "request_uri_parameter_supported": false
+}

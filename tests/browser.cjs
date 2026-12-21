@@ -1,6 +1,6 @@
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
-const {randomBytes} = require('node:crypto');
+const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
 
 (async () => {
     const base = process.env.WEB_TEST_URL;
@@ -69,7 +69,7 @@ const {randomBytes} = require('node:crypto');
             return (await response.json()).token_data.token;
         }
         const token = await issueToken();
-        const otherToken = await issueToken();
+        const sibling = await issueToken();
         const auth = {headers: {Authorization: 'Bearer ' + token}};
         assert.equal((await page.request.get(apiUrl('verify_token'), auth)).status(), 200);
         assert.equal((await page.request.post(apiUrl('logout'))).status(), 401);
@@ -81,8 +81,12 @@ const {randomBytes} = require('node:crypto');
         }
         assert.equal((await page.request.get(apiUrl('verify_token'), auth)).status(), 401);
         assert.equal((await page.request.get(apiUrl('verify_token'), {
-            headers: {Authorization: 'Bearer ' + otherToken},
-        })).status(), 200);
+            headers: {Authorization: 'Bearer ' + sibling},
+        })).status(), 401);
+        await request('account.php', 303);
+        await check('user_login.php');
+        await submit({identifier: username, password});
+        const otherToken = await issueToken();
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
             for (const path of ['account.php','user_wallet.php','user_wallet.php?status=expired']) await check(path);
@@ -272,6 +276,119 @@ const {randomBytes} = require('node:crypto');
             method: 'POST', form: {csrf_token, toggle_module: '1', module_id: 'sms_kavenegar', enable: '1'},
         });
 
+        await check('control/sso.php?new=1');
+        const guide = await request('control/sso.php?download=guide',200);
+        assert.ok((await guide.text()).includes('VenuxIdentity.php'));
+        const adapter = await request('control/sso.php?download=php',200);
+        assert.ok((await adapter.text()).includes('final class VenuxIdentity'));
+        const loginCallback = 'https://portal.venuxserver.com/auth/callback';
+        const sso = page.locator('#sso-form');
+        const created = await request('control/sso.php', 200, {method:'POST',form:{
+            csrf_token:await sso.locator('[name=csrf_token]').inputValue(), client_id:'portal', label:'Portal',
+            callbacks:loginCallback, revision:'0', days:'3', handoff:'on', enabled:'on', webhook:'',
+            password:process.env.WEB_TEST_PASSWORD
+        }});
+        const serviceKey = (await created.text()).match(/id="service-secret" dir="ltr" value="([a-f0-9]{64})"/);
+        assert.ok(serviceKey, 'Managed service was not created');
+        const sessionCheck = await request('sso_session.php?' + new URLSearchParams({
+            prompt:'none', redirect_uri:loginCallback, state:id.repeat(4), code_challenge:'a'.repeat(43)
+        }),303);
+        const binding = new URL(sessionCheck.headers().location).searchParams.get('browser_challenge');
+        assert.ok(binding);
+        const entry = await page.request.post(apiUrl('login'), {
+            headers:{Authorization:'Service portal:'+serviceKey[1]},
+            data:{identifier:username,password,browser_handoff:{redirect_uri:loginCallback,browser_challenge:binding,state:id.repeat(4)}}
+        });
+        const identity = await entry.json();
+        assert.ok(identity.browser_handoff?.code);
+        assert.equal(identity.user.email, undefined);
+        const scoped = {headers:{Authorization:'Bearer '+identity.token_data.token}};
+        const verifiedIdentity = await (await page.request.get(apiUrl('verify_token'),scoped)).json();
+        assert.equal(verifiedIdentity.client_id,'portal');
+        assert.equal(verifiedIdentity.user.balance_irr,undefined);
+        assert.equal(verifiedIdentity.user.email,undefined);
+        await request('api/wallet.php?action=transactions',403,{method:'POST',...scoped});
+
+        const inspected = await request('control/sso.php',200,{method:'POST',form:{
+            csrf_token:await sso.locator('[name=csrf_token]').inputValue(),
+            digest:createHash('sha256').update(identity.token_data.token).digest('hex')
+        }});
+        assert.ok((await inspected.text()).includes('portal · '+user.id));
+        const challengeCookie = sessionCheck.headers()['set-cookie'].split(';')[0];
+        const handoff = {method:'POST',headers:{Origin:new URL(loginCallback).origin,Cookie:challengeCookie},
+            form:{redirect_uri:loginCallback,handoff_code:identity.browser_handoff.code,state:id.repeat(4)}};
+        const linked = await request('sso_session.php',303,handoff);
+        assert.equal(new URL(linked.headers().location).searchParams.get('session'),'created');
+        const browserCookie = linked.headers()['set-cookie'].split(';')[0];
+        const replay = await request('sso_session.php',303,handoff);
+        assert.equal(new URL(replay.headers().location).searchParams.get('error'),'invalid_handoff');
+        const oidc = 'api/oidc.php?action=';
+        const verifier = randomBytes(32).toString('hex');
+        const authorize = await request(oidc+'authorize&'+new URLSearchParams({
+            client_id:'portal',redirect_uri:loginCallback,state:id.repeat(4),nonce:id,scope:'openid profile',
+            response_type:'code',prompt:'none',code_challenge_method:'S256',
+            code_challenge:createHash('sha256').update(verifier).digest('base64url')
+        }),303,{headers:{Cookie:browserCookie}});
+        const oidcCode = new URL(authorize.headers().location).searchParams.get('code');
+        assert.ok(oidcCode,authorize.headers().location);
+        const grant = {method:'POST',form:{client_id:'portal',client_secret:serviceKey[1],code:oidcCode,
+            redirect_uri:loginCallback,grant_type:'authorization_code',code_verifier:verifier}};
+        const tokens = await (await request(oidc+'token',200,grant)).json();
+        await request(oidc+'token',400,grant);
+        const [header,body,signature] = tokens.id_token.split('.');
+        const jwks = await (await request(oidc+'jwks',200)).json();
+        assert.ok(verify('sha256',Buffer.from(header+'.'+body),createPublicKey({key:jwks.keys[0],format:'jwk'}),
+            Buffer.from(signature,'base64url')));
+        const claims = JSON.parse(Buffer.from(body,'base64url'));
+        assert.equal(claims.nonce,id);
+        assert.equal(claims.aud,'portal');
+        const info = await (await request(oidc+'userinfo',200,{headers:{Authorization:'Bearer '+tokens.access_token}})).json();
+        assert.equal(info.sub,claims.sub);
+        assert.equal(info.email,undefined);
+        assert.equal(info.preferred_username,username);
+
+        // The RP origin is fulfilled entirely in memory. All API traffic goes to the local fixture.
+        const virtual = await browser.newPage();
+        await virtual.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<main></main>'}));
+        await virtual.goto('https://core.venuxserver.com/');
+        const cdp = await virtual.context().newCDPSession(virtual);
+        await cdp.send('WebAuthn.enable');
+        await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{
+            protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,
+            isUserVerified:true,automaticPresenceSimulation:true,
+        }});
+        const phpSession = (await page.context().cookies()).find(cookie=>cookie.name==='PHPSESSID');
+        const keyHeaders = {Cookie:browserCookie+'; PHPSESSID='+phpSession.value};
+        const csrf = await sso.locator('[name=csrf_token]').inputValue();
+        for (const mode of ['create','get','remove']) {
+            const form = {mode,csrf_token:csrf};
+            const postKey = async status => request('api/passkey.php',status,{method:'POST',headers:keyHeaders,form});
+            if (mode!=='remove') {
+                const {options} = await (await postKey(200)).json();
+                Object.assign(form,await virtual.evaluate(async ({mode,options})=>{
+                    const credential = mode==='create'
+                        ? await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)})
+                        : await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
+                    const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+                    const data = {rawId:encode(credential.rawId)};
+                    for (const field of ['clientDataJSON','attestationObject','authenticatorData','signature']) {
+                        if (credential.response[field]) data[field]=encode(credential.response[field]);
+                    }
+                    return data;
+                },{mode,options}));
+            }
+            if (mode!=='get') form.password=password;
+            await postKey(200);
+            if (mode==='get') await postKey(401);
+        }
+        await virtual.close();
+        const globalLogout = await (await page.request.post(apiUrl('logout'),scoped)).json();
+        assert.equal(globalLogout.scope,'global');
+        assert.equal(globalLogout.revoked,true);
+        await request(oidc+'userinfo',401,{headers:{Authorization:'Bearer '+tokens.access_token}});
+        await request('api/auth.php?action=verify_token',401,{headers:bearer});
+        await request('account.php',303,{headers:keyHeaders});
+
         console.log('Checking offline system keys');
         await check('control/system_keys.php');
         const issue = page.locator('#issue-key');
@@ -336,7 +453,7 @@ const {randomBytes} = require('node:crypto');
         console.log('Checking admin pages at mobile and desktop widths');
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
-            for (const path of ['index','users','finance','reconciliation','invoices','health','sms','admins','system_keys','modules',
+            for (const path of ['index','users','finance','reconciliation','invoices','health','sms','admins','system_keys','sso','modules',
                 'settings','account_security','password_reset_settings','api_docs','export_pdf.php?doc=api',
                 'export_pdf.php?doc=code',
                 'user_detail.php?id=' + user.id, 'invoice_detail.php?invoice=' + invoice]) {

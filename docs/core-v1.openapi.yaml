@@ -165,13 +165,13 @@ paths:
         '503': {description: Temporary failure}
   /api/auth.php:
     post:
-      summary: Sign in, exchange a PKCE code, or revoke a user token
-      description: Login and exchange_code require a JSON body. For logout, send the token as Authorization Bearer or in the JSON body.
+      summary: Sign in, exchange a PKCE code, or log out the entire account
+      description: Login and exchange_code require a JSON body. Logout revokes all browser sessions, access tokens and outstanding codes for the account. Send the token as Authorization Bearer or in the JSON body.
       parameters:
         - name: action
           in: query
           required: true
-          schema: {type: string, enum: [login, exchange_code, logout]}
+          schema: {type: string, enum: [login, register, email_request, email_verify, verify_token, profile, exchange_code, logout]}
       requestBody:
         required: false
         content:
@@ -184,6 +184,33 @@ paths:
                     identifier: {type: string}
                     password: {type: string, format: password}
                     otp: {type: string}
+                    browser_handoff: &handoff
+                      type: object
+                      required: [redirect_uri, browser_challenge, state]
+                      properties:
+                        redirect_uri: {type: string, format: uri}
+                        browser_challenge: {type: string}
+                        state: {type: string}
+                - type: object
+                  required: [username, password]
+                  properties:
+                    username: {type: string}
+                    password: {type: string, format: password}
+                    email: {type: string, format: email}
+                    phone: {type: string}
+                    browser_handoff: *handoff
+                - type: object
+                  required: [email, redirect_uri]
+                  properties:
+                    email: {type: string, format: email}
+                    redirect_uri: {type: string, format: uri}
+                - type: object
+                  required: [request_id, proof]
+                  properties:
+                    request_id: {type: string}
+                    proof: {type: string}
+                    otp: {type: string}
+                    browser_handoff: *handoff
                 - type: object
                   required: [code, client_id, redirect_uri, code_verifier]
                   properties:
@@ -196,7 +223,8 @@ paths:
                   properties:
                     token: {type: string, pattern: '^[a-fA-F0-9]{64}$'}
       responses:
-        '200': {description: User token issued or supplied token revoked or already absent}
+        '200': {description: User token issued, identity verified, global logout performed or token already absent}
+        '201': {description: Account registered}
         '401': {description: Authentication failed or logout token missing or malformed}
         '503': {description: Service temporarily unavailable}
         default: {description: Authentication operation failed}

@@ -26,6 +26,10 @@
     <?php endif; ?>
 
     <?php if ((getCurrentAdmin()['role'] ?? '') === 'super_admin'): ?>
+    <a href="sso.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'sso.php' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'hover:bg-[var(--bg-surface)]' ?>">
+        <?= getVenuxNavSvg('admins'); ?>
+        <span>مدیریت SSO</span>
+    </a>
     <a href="system_keys.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'system_keys.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
         <?= getVenuxNavSvg('admins'); ?>
         <span>کلیدهای سیستم · Admin API Key</span>

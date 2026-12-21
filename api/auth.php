@@ -37,7 +37,41 @@ if (in_array($action, ['login', 'register', 'update_profile', 'logout', 'exchang
 $bodyToken = $input['token'] ?? '';
 $token = coreBearerToken() ?: (is_string($bodyToken) ? trim($bodyToken) : '');
 
+$service = null;
+if (in_array($action, ['login','register'], true) && str_starts_with(coreAuthorizationHeader(), 'Service ')) {
+    $service = integrationClient('sso.browser_session');
+    if (!$service) apiError(401, 'سرویس مجاز نیست.');
+}
+function finishIdentityRequest(PDO $pdo, array $res, ?array $handoff, ?array $service, string $action): never
+{
+    $res = attachSsoHandoff($pdo, $res, $handoff);
+    if ($res['success']) {
+        $res['user'] = ssoClaims($res['user'], $service);
+    }
+    ssoEvent($pdo, $service['id'] ?? '', $action, $res['success'] ? 'ok' : ($res['error_code'] ?? 'failed'), $res['user']['id'] ?? null);
+    $status = $action === 'register' ? 201 : 200;
+    if (!$res['success']) $status = $action === 'login' ? 401 : 400;
+    apiResponse($status, $res);
+}
+
 switch ($action) {
+    case 'email_request':
+    case 'email_verify':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405,'POST required');
+        $service = integrationClient('sso.browser_session');
+        if (empty($service['managed']) || !$service['email_login']) apiError(403,'ورود ایمیلی فعال نیست.');
+        require_once __DIR__.'/../includes/sso_email.php';
+        if ($action==='email_request') {
+            $redirect = $input['redirect_uri'] ?? '';
+            if (!is_string($redirect) || !ssoBrowserHandoffAllowed($service,$redirect)
+                || !is_string($input['email'] ?? null)) apiError(400,'درخواست نامعتبر است.');
+            $request = requestSsoEmail($pdo,$service,trim($input['email']),$redirect);
+            apiResponse(200,['success'=>true,'request_id'=>$request,'expires_in'=>300]);
+        }
+        $handoff = ssoHandoffRequest($input);
+        if (!is_string($input['request_id'] ?? null) || !is_string($input['proof'] ?? null)) apiError(400,'درخواست نامعتبر است.');
+        $res = verifySsoEmail($pdo,$service,$input['request_id'],$input['proof'],$input['otp'] ?? null);
+        finishIdentityRequest($pdo,$res,$handoff,$service,'login');
     case 'exchange_code':
         $usePkce = array_key_exists('code_verifier', $input);
         $verifier = $usePkce ? $input['code_verifier'] : null;
@@ -61,6 +95,7 @@ switch ($action) {
             coreIncident($pdo,'auth.exchange',$e);
             apiError(503, 'تبادل کد ورود موقتاً در دسترس نیست.');
         }
+        ssoEvent($pdo, $client['id'], 'exchange', $result ? 'ok' : 'invalid_code');
         if (!$result) {
             apiError(400, 'کد ورود نامعتبر، مصرف‌شده یا منقضی است.');
         }
@@ -75,17 +110,13 @@ switch ($action) {
             apiError(400, 'اطلاعات ورود نامعتبر است.');
         }
         $identifier = trim($identifier);
-        $res = attemptClientLogin($pdo, $identifier, $password, true, $input['otp'] ?? '');
-        http_response_code($res['success'] ? 200 : 401);
-        echo json_encode(attachSsoHandoff($pdo, $res, $handoff), JSON_UNESCAPED_UNICODE);
-        break;
-
+        $res = attemptClientLogin($pdo, $identifier, $password, true, $input['otp'] ?? '', $service);
+        finishIdentityRequest($pdo, $res, $handoff, $service, 'login');
     case 'register':
+        if (!empty($service['require_mfa'])) apiError(403,'این سرویس فقط حساب دارای ورود دومرحله‌ای می‌پذیرد.');
         $handoff = ssoHandoffRequest($input);
-        $res = attemptClientRegister($pdo, $input);
-        http_response_code($res['success'] ? 201 : 400);
-        echo json_encode(attachSsoHandoff($pdo, $res, $handoff), JSON_UNESCAPED_UNICODE);
-        break;
+        $res = attemptClientRegister($pdo, $input, true, null, false, $service);
+        finishIdentityRequest($pdo, $res, $handoff, $service, 'register');
 
     case 'profile':
     case 'verify_token':
@@ -116,8 +147,16 @@ switch ($action) {
         $userId = (int)$tokData['user_id'];
         $userBalance = (int)$tokData['balance_irr'];
 
+        $client = null;
+        $access = null;
+        if ($tokData['token_type'] === 'identity') {
+            $access = ssoAccess($pdo, (int)$tokData['id']);
+            $client = integrationClients()[$access['client_id'] ?? ''] ?? null;
+            if ($access && in_array('openid',explode(',',$access['scopes']),true)) apiError(401,'از مسیر UserInfo استفاده کنید.');
+            if (empty($client['managed']) || !$client['enabled']) apiError(401, 'سرویس غیرفعال است.');
+        }
         $transactions = [];
-        if ($action === 'profile') {
+        if (!$client && $action === 'profile') {
             $history = $pdo->prepare('SELECT t.amount, t.balance_after, t.type, t.service_source, t.reference_id, t.created_at
                 FROM wallet_transactions t JOIN wallets w ON w.id = t.wallet_id
                 WHERE w.user_id = ? ORDER BY t.id DESC LIMIT 50');
@@ -130,7 +169,7 @@ switch ($action) {
 
         echo json_encode([
             'success' => true,
-            'user'    => [
+            'user'    => ssoClaims([
                 'id'           => $userId,
                 'uuid'         => $tokData['uuid'],
                 'username'     => $tokData['username'],
@@ -139,7 +178,8 @@ switch ($action) {
                 'email'        => $tokData['email'],
                 'is_verified'  => (bool)$tokData['is_verified'],
                 'balance_irr'  => $userBalance
-            ],
+            ], $client, $access['scopes'] ?? null),
+            'client_id' => $access['client_id'] ?? null,
             'expires_at' => $tokData['expires_at']
         ] + ($action === 'profile' ? ['transactions' => $transactions] : []), JSON_UNESCAPED_UNICODE);
         break;
@@ -206,6 +246,7 @@ switch ($action) {
             apiError(401, 'نشست کاربر دیگر معتبر نیست.');
         }
 
+        queueSsoEvent($pdo,$userId,'user.updated');
         // ثبت لاگ ویرایش پروفایل در تاریخچه امنیتی کاربر
         logUserActivity($pdo, $userId, 'profile_updated', 'success', "اطلاعات پروفایل کاربر به‌روزرسانی گردید (نام نمایشی: {$displayName})");
 
@@ -235,12 +276,12 @@ switch ($action) {
             apiError(401, 'برای خروج، توکن احراز هویت را ارسال کنید.');
         }
         try {
-            $pdo->prepare("DELETE FROM user_tokens WHERE token = ?")->execute([coreTokenDigest($token)]);
+            $revoked = logoutCoreAccount($pdo, coreTokenDigest($token));
         } catch (Throwable $e) {
             coreIncident($pdo, 'auth.logout', $e);
             apiError(503, 'خروج موقتاً در دسترس نیست. دوباره تلاش کنید.');
         }
-        apiResponse(200, ['success' => true, 'message' => 'توکن با موفقیت باطل شد.']);
+        apiResponse(200, ['success' => true, 'scope' => 'global', 'revoked' => $revoked]);
 
     default:
         http_response_code(400);

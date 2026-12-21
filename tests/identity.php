@@ -8,4 +8,7 @@ $offset = ord($mac[19]) & 15;
 $otp = sprintf('%06d',(unpack('N',substr($mac,$offset,4))[1] & 0x7fffffff)%1000000);
 expect(attemptClientLogin($fresh,'person','Test-new-passphrase1!',false,$otp)['success'],'Second factor sign-in failed');
 expect(!attemptClientLogin($fresh,'person','Test-new-passphrase1!',false,$otp)['success'],'Authenticator step reused');
+$codes = issueRecoveryCodes($fresh,1);
+expect(attemptClientLogin($fresh,'person','Test-new-passphrase1!',false,$codes[0])['success'],'Backup code rejected');
+expect(!attemptClientLogin($fresh,'person','Test-new-passphrase1!',false,$codes[0])['success'],'Backup code reused');
 $fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');

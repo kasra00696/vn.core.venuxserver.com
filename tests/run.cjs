@@ -1,5 +1,5 @@
 const { spawn, spawnSync } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, generateKeyPairSync } = require('node:crypto');
 const { once } = require('node:events');
 const { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const net = require('node:net');
@@ -25,7 +25,8 @@ const env = {
 };
 const scratch = mkdtempSync(join(tmpdir(), 'venux-suite-'));
 const sandbox = join(scratch, 'site');
-const webEnv = { ...env, DB_NAME: env.VENUX_TEST_WEB_DB };
+const signingKey = join(scratch, 'oidc.pem');
+const webEnv = { ...env, DB_NAME: env.VENUX_TEST_WEB_DB, VENUX_OIDC_KEY_FILE: signingKey };
 
 function run(command, args, options = {}) {
     const result = spawnSync(command, args, { cwd: sandbox, env, stdio: 'inherit', ...options });
@@ -120,6 +121,12 @@ async function main() {
         databasesCreated = true;
         run(php, [...phpArgs, 'tests/database.php']);
         run(php, [...phpArgs, 'scripts/migrate.php', 'check']);
+        // Simulate retrying the additive release after a partially recorded migration.
+        run(php, [...phpArgs, '-r', `
+            require 'config/database.php';
+            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version='20261224_sso.sql'");
+        `]);
+        run(php, [...phpArgs, 'scripts/migrate.php', 'deploy-sso']);
 
         writeFileSync(join(sandbox, 'config', 'integrations.local.php'), `<?php
             return ['testshop' => [
@@ -138,6 +145,8 @@ async function main() {
                 'permissions' => ['invoices.read', 'invoices.list', 'wallet.transaction_status', 'wallet.transactions'],
             ]];
         `);
+        const { privateKey } = generateKeyPairSync('rsa', {modulusLength:2048});
+        writeFileSync(signingKey, privateKey.export({type:'pkcs8',format:'pem'}));
         await browserChecks();
         run(php, [...phpArgs, '-r', `
             require 'config/database.php';

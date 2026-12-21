@@ -82,7 +82,7 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     <form method="POST" action="user_login.php">
                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                         <button type="submit" name="action" value="logout" class="w-full py-3 px-4 rounded-2xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300">
-                            خروج از نشست ونوکس در این مرورگر
+                            خروج از همهٔ سایت‌ها و دستگاه‌ها
                         </button>
                     </form>
                 </div>
@@ -156,8 +156,11 @@ require __DIR__ . '/../../../includes/public_theme.php';
                     </div>
 
                     <label class="block text-xs">کد برنامهٔ ورود دومرحله‌ای (در صورت فعال بودن)
-                        <input type="text" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" class="vn-field">
+                        <input type="text" name="otp" inputmode="text" autocomplete="one-time-code" maxlength="20" dir="ltr" class="vn-field">
                     </label>
+                    <button type="button" class="vn-action" hidden data-passkey="get">ورود با کلید عبور</button>
+                    <span role="status"></span>
+                    <script src="/assets/passkey.js" defer></script>
                     <button type="submit" class="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-500/25 active:scale-95 transition">
                         <span><?= $continueToWallet ? 'ورود و ادامهٔ شارژ' : 'ورود به سامانه یکپارچه' ?></span>
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>

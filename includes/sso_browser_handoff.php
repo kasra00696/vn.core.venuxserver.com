@@ -31,7 +31,7 @@ function ssoBrowserBinding(bool $refresh = false): ?string
             'path' => '/',
             'secure' => true,
             'httponly' => true,
-            'samesite' => 'Lax',
+            'samesite' => 'None',
         ]);
     }
     return hash('sha256', $cookie);
@@ -100,6 +100,7 @@ function attachSsoHandoff(PDO $pdo, array $result, ?array $handoff): array
         $code = bin2hex(random_bytes(32));
         $hash = ssoHandoffHash($code, $handoff['binding'], $handoff['state']);
         storeSsoCode($pdo, $hash, $userId, $handoff['redirect'], $handoff['client']);
+        ssoEvent($pdo,$handoff['client'],'handoff.issued','ok',$userId);
         $pdo->commit();
         return $result + ['browser_handoff' => ['code' => $code, 'expires_in' => 90]];
     } catch (Throwable $e) {

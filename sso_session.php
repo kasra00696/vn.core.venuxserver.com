@@ -9,6 +9,7 @@ header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: frame-ancestors 'none'");
 header('Content-Type: text/plain; charset=utf-8');
 
+header('X-Request-ID: '.coreRequestId());
 $method = $_SERVER['REQUEST_METHOD'];
 if (!in_array($method, ['GET', 'POST'], true)) {
     header('Allow: GET, POST');
@@ -16,7 +17,7 @@ if (!in_array($method, ['GET', 'POST'], true)) {
     exit;
 }
 
-[$redirect, $state, $clientId, $challenge] = ssoBrowserRequest();
+[$redirect, $state, $clientId, $challenge] = ssoBrowserRequest($method === 'POST');
 $client = $clientId !== '' ? ssoPkceClient($clientId) : null;
 if ($client === null) {
     http_response_code(400);
@@ -45,6 +46,7 @@ if ($method === 'GET') {
         error_log('Silent SSO session check failed');
         $params['error'] = 'temporarily_unavailable';
     }
+    ssoEvent(getDBConnection(),$clientId,'silent',$params['error'] ?? 'ok',$result['user']['id'] ?? null);
     integrationRedirect($redirect, $params);
 }
 
@@ -76,6 +78,7 @@ try {
     integrationRedirect($redirect, ['state' => $state, 'error' => 'temporarily_unavailable']);
 }
 
+ssoEvent($pdo,$clientId,'handoff',$session ? 'ok' : 'invalid_handoff',$session['user_id'] ?? null);
 if ($session === null) {
     integrationRedirect($redirect, ['state' => $state, 'error' => 'invalid_handoff']);
 }

@@ -15,13 +15,13 @@ function ssoClientId(string $redirect): ?string
             if ($matched !== null) {
                 return null;
             }
-            $matched = $id;
+            $matched = (string)$id;
         }
     }
     return $matched;
 }
 
-function ssoBrowserRequest(): array
+function ssoBrowserRequest(bool $handoff = false): array
 {
     $redirect = $_POST['redirect_uri'] ?? $_GET['redirect_uri'] ?? $_GET['return_to'] ?? '';
     $state = $_POST['state'] ?? $_GET['state'] ?? '';
@@ -33,6 +33,10 @@ function ssoBrowserRequest(): array
     if (!$client || !is_string($state) || !preg_match('/^[A-Za-z0-9._~-]{16,256}$/D', $state)) {
         http_response_code(400);
         exit('نشانی بازگشت یا شناسه نشست ورود یکپارچه نامعتبر است.');
+    }
+    if (!$handoff && !empty(integrationClients()[$client]['managed']) && $challenge === '') {
+        http_response_code(400);
+        exit('PKCE required');
     }
     if ($challenge !== '' && (!is_string($challenge) || !preg_match('/^[A-Za-z0-9_-]{43}$/D', $challenge)
         || !ssoPkceClient($client))) {
@@ -73,6 +77,7 @@ function createSsoCode(PDO $pdo, int $userId, string $redirect, string $clientId
 {
     $code = bin2hex(random_bytes(32));
     storeSsoCode($pdo, ssoCodeHash($code, $challenge), $userId, $redirect, $clientId);
+    ssoEvent($pdo, $clientId, 'code', 'ok', $userId);
     error_log('SSO code issued for client ' . preg_replace('/[^a-zA-Z0-9_-]/', '', $clientId));
     return $code;
 }
@@ -90,12 +95,13 @@ function exchangeSsoCode(PDO $pdo, array $client, string $code, string $redirect
     if (!preg_match('/^[a-f0-9]{64}$/D', $code) || !integrationCallbackAllowed($client, 'sso_callbacks', $redirect)) {
         return null;
     }
+    if (!empty($client['managed']) && $verifier === null) return null;
     if ($verifier !== null && !preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier)) {
         return null;
     }
     $challenge = $verifier === null ? '' : rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
     $result = consumeSsoCode($pdo, ssoCodeHash($code, $challenge), $client['id'], $redirect,
-        static fn(int $userId): array => generateUserCoreToken($pdo, $userId));
+        static fn(int $userId): array => generateUserCoreToken($pdo, $userId, 30, $client));
     error_log('SSO exchange ' . ($result ? 'succeeded' : 'rejected') . ' for client ' . preg_replace('/[^a-zA-Z0-9_-]/', '', $client['id']));
     return $result;
 }
@@ -128,6 +134,10 @@ function consumeSsoCode(PDO $pdo, string $hash, string $clientId, string $redire
             return null;
         }
 
+        if (!empty(integrationClients()[$clientId]['require_mfa']) && !coreUserFactor($pdo,(int)$userId)) {
+            $pdo->rollBack();
+            return null;
+        }
         $pdo->prepare('DELETE FROM sso_codes WHERE code_hash = ?')->execute([$hash]);
         $token = $issueSession((int)$userId);
         $pdo->commit();

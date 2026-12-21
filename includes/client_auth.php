@@ -108,17 +108,26 @@ function logUserActivity(PDO $pdo, int $userId, string $action, string $status =
 /**
  * صدور توکن امن یکپارچه هسته مرکزی (Venux Core Token)
  */
-function generateUserCoreToken(PDO $pdo, int $userId, int $daysValid = 30): array
+function generateUserCoreToken(PDO $pdo, int $userId, int $daysValid = 30, ?array $client = null): array
 {
     $token = bin2hex(random_bytes(32)); // ۶۴ کاراکتر هگزادسیمال امن
+    $daysValid = $client['lifetime_days'] ?? $daysValid;
     $expiresAt = date('Y-m-d H:i:s', time() + ($daysValid * 86400));
     $meta = getClientDetailedMetadata();
 
     $stmt = $pdo->prepare("
         INSERT INTO user_tokens (user_id, token, token_type, expires_at, created_ip, created_at)
-        VALUES (?, ?, 'bearer', ?, ?, NOW())
+        VALUES (?, ?, ?, ?, ?, NOW())
     ");
-    $stmt->execute([$userId, coreTokenDigest($token), $expiresAt, $meta['ip']]);
+    $stmt->execute([$userId, coreTokenDigest($token), empty($client['managed']) ? 'bearer' : 'identity', $expiresAt, $meta['ip']]);
+    if ($client !== null) {
+        $pdo->prepare('INSERT INTO sso_access(token_id,client_id,scopes) VALUES (?,?,?)')
+            ->execute([$pdo->lastInsertId(), $client['id'], $client['scopes'] ?? '']);
+    }
+
+    if (!empty($client['managed'])) {
+        queueSsoEvent($pdo,$userId,'auth.login',$client['id']);
+    }
 
     // ثبت لاگ صدور توکن
     logUserActivity($pdo, $userId, 'token_issued', 'success', "توکن احراز هویت با اعتبار {$daysValid} روزه صادر گردید.");
@@ -139,10 +148,43 @@ function coreBearerToken(): string
     return preg_match('/^Bearer ([a-f0-9]{64})$/iD', $header, $match) ? $match[1] : '';
 }
 
+function logoutCoreAccount(PDO $pdo, string $digest, bool $browser = false): bool
+{
+    $source = $browser ? 'user_browser_sessions WHERE session_hash' : 'user_tokens WHERE token';
+    $query = "SELECT user_id FROM $source = ? AND expires_at > NOW()";
+    $lookup = $pdo->prepare($query);
+    $lookup->execute([$digest]);
+    $id = $lookup->fetchColumn();
+    if (!$id) {
+        return false;
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$id]);
+        $check = $pdo->prepare($query . ' FOR UPDATE');
+        $check->execute([$digest]);
+        if ((int)$check->fetchColumn() !== (int)$id) {
+            return false;
+        }
+        revokeCoreUserTokens($pdo, (int)$id);
+        logUserActivity($pdo, (int)$id, 'logout', 'success', 'خروج از همهٔ سایت‌ها و دستگاه‌ها');
+        ssoEvent($pdo, '', 'logout', 'ok', (int)$id);
+        $pdo->commit();
+        return true;
+    } finally {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+    }
+}
+
 function revokeCoreUserTokens(PDO $pdo, int $userId): void
 {
     $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
+    queueSsoEvent($pdo, $userId, 'session.revoked_all');
     $pdo->prepare('DELETE FROM user_browser_sessions WHERE user_id = ?')->execute([$userId]);
+    $pdo->prepare('DELETE FROM sso_email_login WHERE user_id=?')->execute([$userId]);
     $pdo->prepare('DELETE FROM sso_codes WHERE user_id = ?')->execute([$userId]);
     $pdo->prepare('DELETE FROM user_tokens WHERE user_id = ?')->execute([$userId]);
 }
@@ -164,7 +206,7 @@ function activeCoreUserId(PDO $pdo, string $token): ?int
         return null;
     }
     $stmt = $pdo->prepare("SELECT u.id FROM user_tokens t JOIN users u ON u.id = t.user_id
-        WHERE t.token = ? AND t.expires_at > NOW() AND u.status = 'active' LIMIT 1");
+        WHERE t.token_type = 'bearer' AND t.token = ? AND t.expires_at > NOW() AND u.status = 'active' LIMIT 1");
     $stmt->execute([coreTokenDigest($token)]);
     $id = $stmt->fetchColumn();
     return $id === false ? null : (int)$id;
@@ -179,7 +221,7 @@ function findUserByLoginIdentifier(PDO $pdo, string $identifier): ?array
     return count($users) === 1 ? $users[0] : null;
 }
 
-function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool $issueToken = true, mixed $otp = null): array
+function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool $issueToken = true, mixed $otp = null, ?array $client = null): array
 {
     $identifier = trim($identifier);
     if (empty($identifier) || empty($password)) {
@@ -192,6 +234,7 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
     $identity = $user ? (string)$user['id'] : mb_strtolower($identifier);
     if (!reserveCoreAttempt($pdo, 'client-ip', $ip, 40, 600)
         || !reserveCoreAttempt($pdo, 'client-login', $identity, 8, 600)) {
+        ssoEvent($pdo,$client['id'] ?? '', 'login.limit','limited',$user['id'] ?? null);
         return $failure;
     }
 
@@ -217,12 +260,15 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
             return $failure;
         }
         $factor = coreUserFactor($pdo,$userId);
+        if (!$factor && !empty($client['require_mfa'])) {
+            return ['success'=>false,'error_code'=>'MFA_SETUP_REQUIRED','message'=>'ابتدا ورود دومرحله‌ای حساب را فعال کنید.'];
+        }
         if ($factor && !coreAcceptFactor($pdo,$userId,$factor,$otp)) {
             return ['success'=>false,'error_code'=>'OTP_REQUIRED','message'=>'کد تازهٔ برنامهٔ ورود دومرحله‌ای را وارد کنید.'];
         }
         clearCoreAttempts($pdo, 'client-login', $identity);
         logUserActivity($pdo, $userId, 'login', 'success', 'ورود موفقیت‌آمیز به سامانه یکپارچه ونوکس');
-        $tokenData = $issueToken ? generateUserCoreToken($pdo, $userId) : null;
+        $tokenData = $issueToken ? generateUserCoreToken($pdo, $userId, 30, $client) : null;
         if ($ownsTransaction) {
             $pdo->commit();
         }
@@ -251,7 +297,7 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
 /**
  * ثبت‌نام کاربر جدید و صدور آنی توکن
  */
-function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?array $sso = null, bool $rememberBrowser = false): array
+function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?array $sso = null, bool $rememberBrowser = false, ?array $client = null): array
 {
     foreach (['username', 'phone', 'email', 'display_name'] as $field) {
         if (isset($data[$field]) && !is_string($data[$field])) {
@@ -329,7 +375,8 @@ function attemptClientRegister(PDO $pdo, array $data, bool $issueToken = true, ?
         if ($sso !== null) {
             $ssoCode = createSsoCode($pdo, $newUserId, $sso['redirect_uri'], $sso['client_id'], $sso['code_challenge'] ?? '');
         } elseif ($issueToken) {
-            $tokenData = generateUserCoreToken($pdo, $newUserId);
+            $tokenData = generateUserCoreToken($pdo, $newUserId, 30, $client);
+            if (!empty($client['managed'])) queueSsoEvent($pdo,$newUserId,'user.created',$client['id']);
         }
         $browserToken = $rememberBrowser ? createCoreBrowserSession($pdo, $newUserId) : null;
         $pdo->commit();

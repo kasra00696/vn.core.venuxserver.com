@@ -16,11 +16,31 @@ function coreUserFactor(PDO $pdo, int $user): ?array
 
 function coreAcceptFactor(PDO $pdo, int $id, array $factor, mixed $otp): bool
 {
+    if (is_string($otp) && preg_match('/^[a-f0-9]{20}$/D',$otp)) {
+        $consume = $pdo->prepare('DELETE FROM sso_recovery_codes WHERE user_id=? AND digest=?');
+        $consume->execute([$id,hash('sha256',$otp)]);
+        if ($consume->rowCount() !== 1) return false;
+        logUserActivity($pdo,$id,'recovery_code_used','success');
+        return true;
+    }
     $step = is_string($otp) ? coreTotpStep($factor['secret'],$otp) : null;
     if ($step===null) return false;
     $use = $pdo->prepare('UPDATE core_user_factors SET last_step=? WHERE user_id=? AND last_step<?');
     $use->execute([$step,$id,$step]);
     return $use->rowCount()===1;
+}
+
+function issueRecoveryCodes(PDO $pdo, int $id): array
+{
+    $pdo->prepare('DELETE FROM sso_recovery_codes WHERE user_id=?')->execute([$id]);
+    $insert = $pdo->prepare('INSERT INTO sso_recovery_codes(user_id,digest) VALUES (?,?)');
+    $codes = [];
+    for ($i=0; $i<8; $i++) {
+        $code = bin2hex(random_bytes(10));
+        $insert->execute([$id,hash('sha256',$code)]);
+        $codes[] = $code;
+    }
+    return $codes;
 }
 
 function coreChangeFactor(PDO $pdo, int $id, string $hash, array $data): string
@@ -37,9 +57,11 @@ function coreChangeFactor(PDO $pdo, int $id, string $hash, array $data): string
             ->execute([$id,$setup['secret'],$step]);
     } else {
         if (!$current || !coreAcceptFactor($pdo,$id,$current,$otp)) throw new DomainException('کد تازهٔ برنامه را وارد کنید.');
+        $pdo->prepare('DELETE FROM sso_recovery_codes WHERE user_id=?')->execute([$id]);
         $pdo->prepare('DELETE FROM core_user_factors WHERE user_id=?')->execute([$id]);
     }
     unset($_SESSION['core_factor_setup']);
+    queueSsoEvent($pdo,$id,$current?'auth.mfa_disabled':'auth.mfa_enabled');
     revokeCoreUserTokens($pdo,$id);
     invalidateCorePasswordResets($pdo,$id);
     $fresh = createCoreBrowserSession($pdo,$id);

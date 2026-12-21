@@ -36,7 +36,7 @@ function createCoreBrowserSession(PDO $pdo, int $userId): string
     return $token;
 }
 
-function resumeCoreBrowserSession(PDO $pdo, string $redirect, string $clientId, string $challenge): ?array
+function resumeCoreBrowserSession(PDO $pdo, string $redirect, string $clientId, string $challenge, ?array $oidc = null): ?array
 {
     $hash = coreBrowserSessionHash();
     if ($hash === null) {
@@ -71,6 +71,10 @@ function resumeCoreBrowserSession(PDO $pdo, string $redirect, string $clientId, 
         $pdo->prepare("UPDATE user_browser_sessions SET last_used_at = NOW(),
             expires_at = DATE_ADD(NOW(), INTERVAL {$days} DAY) WHERE session_hash = ?")->execute([$hash]);
         $code = $redirect === '' ? null : createSsoCode($pdo, $userId, $redirect, $clientId, $challenge);
+        if ($oidc !== null) {
+            $pdo->prepare('INSERT INTO sso_oidc(code_hash,nonce,scope) VALUES (?,?,?)')
+                ->execute([ssoCodeHash($code,$challenge),$oidc['nonce'],$oidc['scope']]);
+        }
         $pdo->commit();
         setCoreBrowserSessionCookie($_COOKIE[CORE_BROWSER_COOKIE]);
         return ['user' => $user, 'code' => $code];
@@ -86,7 +90,7 @@ function endCoreBrowserSession(PDO $pdo): void
 {
     $hash = coreBrowserSessionHash();
     if ($hash !== null) {
-        $pdo->prepare('DELETE FROM user_browser_sessions WHERE session_hash = ?')->execute([$hash]);
+        logoutCoreAccount($pdo, $hash, true);
     }
     setCoreBrowserSessionCookie('');
 }

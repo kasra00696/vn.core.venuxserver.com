@@ -5,7 +5,7 @@ destination=/home/venuxserver/public_html/core.venuxserver.com
 cd -- "$(git rev-parse --show-toplevel)"
 test -d "$destination"
 test "$(realpath -- "$destination")" = "$destination"
-php scripts/migrate.php check "$destination/config/database_credentials.php"
+php scripts/migrate.php deploy-sso "$destination/config/database_credentials.php"
 
 manifest=$(mktemp)
 trap 'rm -f -- "$manifest"' EXIT
@@ -16,9 +16,9 @@ echo "<?php return ",var_export(["commit"=>$argv[1],"checksums"=>$hashes],true),
 ' "$(git rev-parse HEAD)" > "$manifest"
 
 git ls-files -z -- \
-    api/ assets/ control/ core/ includes/ modules/ \
+    .well-known/openid-configuration api/ assets/ control/ core/ includes/ modules/ \
     config/.htaccess config/database.php \
-    docs/VENUX_CORE_API_SPECIFICATION.md docs/VENUX_CORE_CODE_ARCHITECTURE.md docs/core-v1.openapi.yaml \
+    docs/SSO_API_FA.md docs/VenuxIdentity.php docs/VENUX_CORE_API_SPECIFICATION.md docs/VENUX_CORE_CODE_ARCHITECTURE.md docs/core-v1.openapi.yaml \
     index.php login.php logout.php register.php user_login.php user_wallet.php account.php \
     forgot_password.php pay.php callback_zarinpal.php sso_session.php |
     rsync -t --delay-updates --from0 --files-from=- \

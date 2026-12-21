@@ -6,12 +6,14 @@ if (!defined('VENUX_CORE')) {
 
 require_once __DIR__.'/telemetry.php';
 
+require_once __DIR__.'/sso_center.php';
+
 function integrationClients(): array
 {
     static $clients;
     if ($clients === null) {
         $path = __DIR__ . '/../config/integrations.local.php';
-        $clients = withVenuxBrowserClients(is_file($path) ? require $path : []);
+        $clients = ssoServices(getDBConnection(), withVenuxBrowserClients(is_file($path) ? require $path : []));
     }
     return $clients;
 }

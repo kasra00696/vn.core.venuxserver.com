@@ -42,16 +42,6 @@ function coreAccountWrite(PDO $pdo, array $user, array $data): string
             throw new DomainException('نشست به پایان رسیده است. دوباره وارد شوید.');
         }
 
-        if ($action === 'end_session') {
-            $other = $data['session'] ?? '';
-            if (!is_string($other) || !preg_match('/^[a-f0-9]{64}$/D', $other) || hash_equals($hash, $other)) {
-                throw new DomainException('نشست انتخاب‌شده معتبر نیست.');
-            }
-            $pdo->prepare('DELETE FROM user_browser_sessions WHERE user_id = ? AND session_hash = ?')->execute([$id, $other]);
-            $pdo->commit();
-            return 'نشست انتخاب‌شده بسته شد.';
-        }
-
         if ($action === 'verify_contact') {
             $pending = $_SESSION['core_contact'] ?? [];
             $code = is_string($data['code'] ?? null) ? coreAsciiDigits(trim($data['code'])) : '';
@@ -72,6 +62,7 @@ function coreAccountWrite(PDO $pdo, array $user, array $data): string
             }
             $pdo->prepare("UPDATE users SET {$field} = ?, {$field}_verified_at = NOW() WHERE id = ?")
                 ->execute([$pending['destination'], $id]);
+            queueSsoEvent($pdo,$id,'user.updated');
             invalidateCorePasswordResets($pdo, $id);
             logUserActivity($pdo, $id, 'contact_verified', 'success', 'راه تماس حساب تأیید شد.');
             $pdo->commit();
@@ -84,6 +75,17 @@ function coreAccountWrite(PDO $pdo, array $user, array $data): string
             throw new DomainException('رمز فعلی نادرست است.');
         }
 
+        if ($action === 'recovery_codes') {
+            $factor = coreUserFactor($pdo,$id);
+            if (!$factor || !coreAcceptFactor($pdo,$id,$factor,$data['otp'] ?? '')) {
+                throw new DomainException('کد تأیید تازه وارد کنید.');
+            }
+            $codes = issueRecoveryCodes($pdo,$id);
+            logUserActivity($pdo,$id,'recovery_codes_created');
+            $pdo->commit();
+            $_SESSION['backup_codes'] = ['browser'=>$hash,'until'=>time()+60,'codes'=>$codes];
+            return 'کدهای تازه را در محل امنی نگه دارید. کدهای قبلی باطل شدند.';
+        }
         if (in_array($action,['enable_factor','disable_factor'],true)) {
             return coreChangeFactor($pdo,$id,$hash,$data);
         }
@@ -93,6 +95,7 @@ function coreAccountWrite(PDO $pdo, array $user, array $data): string
                 throw new DomainException('رمز جدید و تکرار آن را بررسی کنید.');
             }
             $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($newPassword, PASSWORD_BCRYPT), $id]);
+            queueSsoEvent($pdo,$id,'user.password_changed');
             revokeCoreUserTokens($pdo, $id);
             invalidateCorePasswordResets($pdo, $id);
             $fresh = createCoreBrowserSession($pdo, $id);

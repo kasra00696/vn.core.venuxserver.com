@@ -233,7 +233,7 @@ function sendSmtpMail(
 /**
  * ارسال کد بازیابی رمز عبور از طریق جیمیل / ایمیل
  */
-function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $minutes = 5, bool $verifyContact = false): array
+function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $minutes = 5, bool $verifyContact = false, ?string $loginLink = null): array
 {
     $smtpHost   = getSystemSetting($pdo, 'password_reset_smtp_host', 'smtp.gmail.com');
     $smtpPort   = (int)getSystemSetting($pdo, 'password_reset_smtp_port', '587');
@@ -286,6 +286,13 @@ function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $min
         $subject = 'تأیید ایمیل حساب ونوکس';
         $textBody = "کد تأیید ایمیل حساب ونوکس: {$otpCode}\nاعتبار: {$minutes} دقیقه";
         $htmlBody = '<p dir="rtl">' . nl2br(htmlspecialchars($textBody)) . '</p>';
+    }
+
+    if ($loginLink !== null) {
+        $subject = 'درخواست ورود به حساب ونوکس';
+        $textBody = "کد ورود شما {$otpCode} است. اعتبار {$minutes} دقیقه. اگر درخواست ورود نداده‌اید این پیام را نادیده بگیرید.\n".$loginLink;
+        $htmlBody = '<p dir="rtl">'.htmlspecialchars($textBody,ENT_QUOTES,'UTF-8').'</p><a href="'
+            .htmlspecialchars($loginLink,ENT_QUOTES,'UTF-8').'">ادامهٔ ورود در همان مرورگر</a>';
     }
 
     return CoreExternalTransport::mail($user['email'], $subject, $textBody, static fn() => sendSmtpMail(
@@ -530,6 +537,7 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
             return $invalid;
         }
 
+        queueSsoEvent($pdo,$userId,'user.password_changed');
         revokeCoreUserTokens($pdo, $userId);
         $pdo->prepare("UPDATE password_reset_requests SET status = 'used', reset_token = NULL WHERE id = ?")
             ->execute([$request['id']]);

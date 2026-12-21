@@ -7,8 +7,8 @@ if (PHP_SAPI !== 'cli') {
 if (!defined('VENUX_CORE')) define('VENUX_CORE',true);
 
 $command = $argv[1] ?? '';
-if (!in_array($command, ['apply', 'check'], true)) {
-    fwrite(STDERR, "Usage: php scripts/migrate.php apply|check [installed-credentials.php]\n");
+if (!in_array($command, ['apply', 'check', 'deploy-sso'], true)) {
+    fwrite(STDERR, "Usage: php scripts/migrate.php apply|check|deploy-sso [installed-credentials.php]\n");
     exit(2);
 }
 
@@ -25,6 +25,12 @@ try {
         throw new RuntimeException('Database credentials are missing.');
     }
     $pdo = connectCoreDatabase(DB_HOST, (string)DB_PORT, DB_NAME, DB_USER, DB_PASS);
+    if ($command === 'deploy-sso') {
+        $pending = array_keys(corePendingMigrations($pdo));
+        if ($pending === ['20261224_sso.sql']) {
+            applyCoreMigrations($pdo);
+        }
+    }
     if ($command === 'apply') {
         applyCoreMigrations($pdo);
     }

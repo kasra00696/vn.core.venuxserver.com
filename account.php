@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (($_POST['action'] ?? '') === 'logout') {
             endCoreBrowserSession($pdo);
-            unset($_SESSION['core_contact']);
+            unset($_SESSION['core_contact'],$_SESSION['backup_codes'],$_SESSION['core_factor_setup']);
             header('Location: /user_login.php', true, 303);
             exit;
         }
@@ -49,11 +49,17 @@ $lookup = $pdo->prepare('SELECT session_hash, os, browser, last_used_at FROM use
 $lookup->execute([$id]);
 $sessions = $lookup->fetchAll();
 $pending = $_SESSION['core_contact'] ?? [];
+$backup = $_SESSION['backup_codes'] ?? [];
+unset($_SESSION['backup_codes']);
 $factorEnabled = coreUserFactor($pdo,$id) !== null;
 $setup = $_SESSION['core_factor_setup'] ?? [];
 if (!$factorEnabled && isset($_GET['setup_factor']) && (($setup['hash'] ?? '')!==coreBrowserSessionHash() || ($setup['until'] ?? 0)<time())) {
     $setup = $_SESSION['core_factor_setup'] = ['hash'=>coreBrowserSessionHash(),'secret'=>random_bytes(20),'until'=>time()+600];
 }
+$services = $pdo->prepare("SELECT a.client_id,MAX(t.last_used_at) last_used,COUNT(*) total
+    FROM sso_access a JOIN user_tokens t ON t.id=a.token_id
+    WHERE t.user_id=? AND t.expires_at>NOW() GROUP BY a.client_id");
+$services->execute([$id]);
 $history = $pdo->prepare('SELECT action,status,created_at FROM user_activity_logs WHERE user_id=? ORDER BY id DESC LIMIT 10');
 $history->execute([$id]);
 $csrf = generateCsrfToken();
@@ -79,7 +85,7 @@ require __DIR__ . '/includes/public_theme.php';
         <button type="button" class="btn-theme-toggle" aria-label="تغییر تم"><?= getVenuxThemeToggleSvg($isDarkTheme) ?></button>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
-            <button type="submit" name="action" value="logout">خروج از این مرورگر</button>
+            <button type="submit" name="action" value="logout">خروج از همهٔ سایت‌ها و دستگاه‌ها</button>
         </form>
     </nav>
     <header class="vn-identity">
@@ -127,22 +133,40 @@ require __DIR__ . '/includes/public_theme.php';
     </section>
     <section id="security-sessions" class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3">
         <h2 class="text-lg font-bold">دستگاه‌ها و نشست‌ها</h2>
+        <p>با خروج، همهٔ نشست‌ها و توکن‌های ورود در تمام سایت‌ها و دستگاه‌ها باطل می‌شوند.</p>
+        <?php foreach ($services as $service): ?>
+            <div class="vn-row"><bdi><?= $escape($service['client_id']) ?></bdi>
+                <span><?= (int)$service['total'] ?> توکن فعال</span>
+                <bdi><?= $escape($service['last_used'] ?? 'هنوز استفاده نشده') ?></bdi>
+            </div>
+        <?php endforeach; ?>
         <?php foreach ($sessions as $session): ?>
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] py-2">
                 <span><?= $escape($session['browser']) ?> · <?= $escape($session['os']) ?> · <bdi><?= $escape($session['last_used_at']) ?></bdi></span>
                 <?php if ($session['session_hash'] === coreBrowserSessionHash()): ?><span>این مرورگر</span>
-                <?php else: ?>
-                    <form method="post">
-                        <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
-                        <input type="hidden" name="session" value="<?= $escape($session['session_hash']) ?>">
-                        <button class="rounded-xl border px-3 py-1" type="submit" name="action" value="end_session">بستن این نشست</button>
-                    </form>
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
     </section>
+    <section class="vn-panel">
+        <?php $keys = $pdo->prepare('SELECT COUNT(*) FROM sso_passkeys WHERE user_id=?'); $keys->execute([$id]); ?>
+        <h2>کلیدهای عبور · <?= (int)$keys->fetchColumn() ?></h2>
+        <form method="post" class="vn-grid">
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
+            <label>رمز فعلی<input type="password" class="vn-field" name="password" autocomplete="current-password"></label>
+            <?php if ($factorEnabled): ?><label>کد دومرحله‌ای<input class="vn-field" name="otp" autocomplete="one-time-code"></label><?php endif ?>
+            <button type="button" hidden data-passkey="create">افزودن کلید عبور</button>
+            <button type="button" hidden data-passkey="remove">حذف همهٔ کلیدهای عبور</button>
+            <span role="status"></span>
+        </form>
+        <script src="/assets/passkey.js" defer></script>
+    </section>
     <section class="vn-panel" id="factor">
         <h2>ورود دومرحله‌ای · <?= $factorEnabled?'فعال':'غیرفعال' ?></h2>
+        <?php if (($backup['until'] ?? 0)>time() && $backup['browser']===coreBrowserSessionHash()): ?>
+            <p>کدهای بازیابی فقط همین بار نمایش داده می‌شوند. هر کد را می‌توانید یک بار به جای کد برنامه وارد کنید.</p>
+            <?php foreach ($backup['codes'] as $value): ?><p><code dir="ltr"><?= $escape($value) ?></code></p><?php endforeach ?>
+        <?php endif ?>
         <?php if (!$factorEnabled && !isset($_GET['setup_factor'])): ?>
             <a href="?setup_factor=1#factor">راه‌اندازی با برنامهٔ رمزساز</a>
         <?php else: ?>
@@ -153,7 +177,10 @@ require __DIR__ . '/includes/public_theme.php';
             <form method="post" class="vn-grid">
                 <input type="hidden" name="csrf_token" value="<?= $escape($csrf) ?>">
                 <label>رمز فعلی<input type="password" class="vn-field" autocomplete="current-password" name="password" required></label>
-                <label>کد برنامه<input class="vn-field" inputmode="numeric" autocomplete="one-time-code" name="otp" required maxlength="6"></label>
+                <label>کد برنامه یا بازیابی<input class="vn-field" inputmode="text" autocomplete="one-time-code" name="otp" required maxlength="20"></label>
+                <?php if ($factorEnabled): ?>
+                    <button class="vn-action" name="action" value="recovery_codes">صدور ۸ کد بازیابی یک‌بارمصرف</button>
+                <?php endif ?>
                 <button class="vn-action" name="action" value="<?= $factorEnabled?'disable_factor':'enable_factor' ?>"><?= $factorEnabled?'غیرفعال کردن':'فعال کردن' ?></button>
             </form>
         <?php endif; ?>

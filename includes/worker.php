@@ -59,10 +59,15 @@ try {
         $pdo->exec('DELETE FROM core_recovery_challenges WHERE expires_at <= NOW() LIMIT 10000');
         $pdo->exec('DELETE FROM control_sms_requests WHERE created_at < DATE_SUB(NOW(), INTERVAL 2 DAY) LIMIT 10000');
 
+        $pdo->exec('DELETE FROM sso_email_login WHERE expires_at<=NOW() LIMIT 1000');
         $pdo->exec("DELETE FROM user_tokens WHERE expires_at<=NOW() LIMIT 1000");
         $pdo->exec("DELETE FROM user_browser_sessions WHERE expires_at<=NOW() LIMIT 1000");
         $pdo->exec("DELETE FROM core_operation_runs WHERE started_at<NOW()-INTERVAL 90 DAY LIMIT 1000");
         $pdo->exec('DELETE FROM core_incidents WHERE created_at<NOW()-INTERVAL 90 DAY LIMIT 1000');
+        require_once __DIR__.'/integrations.php';
+        sendSsoDeliveries($pdo);
+        $pdo->exec('DELETE FROM sso_events WHERE created_at<NOW()-INTERVAL 90 DAY LIMIT 5000');
+        $pdo->exec('DELETE FROM sso_deliveries WHERE created_at<NOW()-INTERVAL 30 DAY LIMIT 1000');
         $degraded = $batch['errors'] + $smsErrors > 0;
         $pdo->prepare("UPDATE core_operation_runs SET finished_at=NOW(),outcome=?,attempts=?,settled=?,errors=?,sms_errors=?,duration_ms=? WHERE id=?")
             ->execute([$degraded?'degraded':'ok',$batch['attempts'],$batch['settled'],$batch['errors'],$smsErrors,
