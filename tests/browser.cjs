@@ -95,7 +95,16 @@ const {randomBytes} = require('node:crypto');
         });
         await saveSettings('control/sms.php', 'kavenegar_api_key', {
             kavenegar_api_key: 'fixture-key', kavenegar_status: '1',
+            kavenegar_otp_template: 'fixtureverify', kavenegar_sender: '0018018949161',
         });
+        await check('control/sms.php');
+        const smsTestForm = page.locator('form').filter({has: page.locator('[name=test_sms]')});
+        await smsTestForm.locator('[name=test_mode]').selectOption('lookup');
+        await smsTestForm.locator('[name=test_receptor]').fill('09123456789');
+        await smsTestForm.locator('[name=test_token]').fill('123456');
+        await Promise.all([page.waitForNavigation(), smsTestForm.locator('button[type=submit]').click()]);
+        await page.getByText('شناسه پیگیری کاوه‌نگار: 12346').waitFor();
+
         const service = {Authorization: 'Service testshop:' + process.env.WEB_TEST_SERVICE_KEY};
         const bearer = {Authorization: 'Bearer ' + otherToken};
         async function profile() {

@@ -80,17 +80,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     if ($errorMsg === '' && isset($_POST['test_sms']) && $canManageSms) {
-        $testReceptor = trim($_POST['test_receptor'] ?? '');
-        $testText     = trim($_POST['test_text'] ?? 'تست ارتباط موفقیت‌آمیز هسته ونوکس با وب‌سرویس پیامک کاوه‌نگار');
+        $testReceptor = is_string($_POST['test_receptor'] ?? null) ? trim($_POST['test_receptor']) : '';
 
-        if (empty($testReceptor)) {
+        if ($testReceptor === '') {
             $testResult = [
                 'success' => false,
                 'message' => 'لطفاً شماره موبایل دریافت‌کننده پیامک تست را وارد فرمایید.'
             ];
+        } elseif (($_POST['test_mode'] ?? '') === 'lookup') {
+            $template = trim(getSystemSetting($pdo, 'kavenegar_otp_template', 'verify'));
+            $token = is_string($_POST['test_token'] ?? null) ? trim($_POST['test_token']) : '';
+            $testResult = $template === '' || $token === ''
+                ? ['success' => false, 'message' => 'نام الگوی تأییدشده را در تنظیمات ذخیره کنید و مقدار توکن تست را وارد کنید.']
+                : sendKavenegarLookup($pdo, $testReceptor, $template, $token);
         } else {
-            $res = sendKavenegarSms($pdo, $testReceptor, $testText, null, null);
-            $testResult = $res;
+            $testText = is_string($_POST['test_text'] ?? null)
+                ? trim($_POST['test_text'])
+                : 'تست ارتباط هسته ونوکس با وب‌سرویس پیامک کاوه‌نگار';
+            $testResult = sendKavenegarSms($pdo, $testReceptor, $testText);
         }
     } elseif ($errorMsg === '' && isset($_POST['send_manual_sms']) && $canManageSms) {
         $targetMode = $_POST['send_mode'] ?? 'simple';
@@ -393,7 +400,7 @@ if ($canManageSms && $targetUserId > 0) {
                         dir="ltr"
                         <?= !$canManageSms ? 'disabled' : ''; ?>
                     >
-                    <p id="kavenegar_sender_hint" class="mt-1 text-[var(--text-secondary)]">با خالی گذاشتن این فیلد، پیامک متنی از خط پیش‌فرض پنل کاوه‌نگار ارسال می‌شود.</p>
+                    <p id="kavenegar_sender_hint" class="mt-1 text-[var(--text-secondary)]">برای پیامک متنی، خط مجاز حساب را وارد کنید یا از خط پیش‌فرض پنل استفاده کنید. در ارسال با الگو، کاوه‌نگار خط فرستنده را تعیین می‌کند.</p>
                 </div>
 
                 <div>
@@ -448,8 +455,20 @@ if ($canManageSms && $targetUserId > 0) {
                         <input type="text" aria-label="شماره آزمایش" name="test_receptor" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" placeholder="09121234567" dir="ltr" required>
                     </div>
                     <div>
+                        <label for="smsTestMode" class="block font-bold text-[var(--text-secondary)] mb-1">روش ارسال تست</label>
+                        <select id="smsTestMode" name="test_mode" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                            <option value="simple">پیامک متنی</option>
+                            <option value="lookup">الگوی اعتبارسنجی (Lookup)</option>
+                        </select>
+                    </div>
+                    <div id="smsTestText" class="sm:col-span-2">
                         <label class="block font-bold text-[var(--text-secondary)] mb-1">متن تست</label>
                         <input type="text" aria-label="متن آزمایش" name="test_text" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="تست اتصال موفقیت‌آمیز ونوکس به کاوه‌نگار">
+                    </div>
+                    <div id="smsTestLookup" class="hidden sm:col-span-2">
+                        <label for="smsTestToken" class="block font-bold text-[var(--text-secondary)] mb-1">توکن تست برای الگوی ذخیره‌شده</label>
+                        <input type="text" id="smsTestToken" name="test_token" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" dir="ltr">
+                        <p class="mt-1 text-[var(--text-secondary)]">تست با الگوی <?= htmlspecialchars($otpTemplate); ?> انجام می‌شود. الگو باید در پنل کاوه‌نگار تأیید شده باشد.</p>
                     </div>
                 </div>
                 <button type="submit" class="w-full py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-bold hover:border-[var(--accent-vivid)]" <?= (!$canManageSms || empty($apiKey)) ? 'disabled' : ''; ?>>
@@ -644,6 +663,16 @@ if ($canManageSms && $targetUserId > 0) {
 </div>
 
 <script>
+const smsTestMode = document.getElementById('smsTestMode');
+function updateSmsTestFields() {
+    const lookup = smsTestMode.value === 'lookup';
+    document.getElementById('smsTestText').classList.toggle('hidden', lookup);
+    document.getElementById('smsTestLookup').classList.toggle('hidden', !lookup);
+    document.getElementById('smsTestToken').required = lookup;
+}
+smsTestMode.addEventListener('change', updateSmsTestFields);
+updateSmsTestFields();
+
 const smsSearch = document.getElementById('smsUserSearch');
 if (smsSearch) {
     const results = document.getElementById('smsSearchResults');

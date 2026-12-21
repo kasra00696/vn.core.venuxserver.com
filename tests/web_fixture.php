@@ -7,8 +7,15 @@ if (!in_array(PHP_SAPI, ['cli', 'cli-server'], true)
 
 require_once __DIR__ . '/../includes/external_transport.php';
 CoreExternalTransport::useTestAdapters(
-    static function (string $url): array {
+    static function (string $url, array $options): array {
         $path = parse_url($url, PHP_URL_PATH);
+        if (str_ends_with($path, '/verify/lookup.json')) {
+            parse_str($options[CURLOPT_POSTFIELDS] ?? '', $payload);
+            if ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']) {
+                throw new RuntimeException('Unexpected verification SMS parameters');
+            }
+            return ['{"return":{"status":200},"entries":[{"messageid":12346}]}', '', 200];
+        }
         $response = match (true) {
             str_ends_with($path, '/request.json') => ['data' => ['code' => 100, 'authority' => str_repeat('A', 36)]],
             str_ends_with($path, '/verify.json') => ['data' => ['code' => 100, 'ref_id' => 123456]],
