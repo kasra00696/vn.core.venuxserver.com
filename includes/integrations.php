@@ -103,3 +103,34 @@ function apiError(int $status, string $message): void
 {
     apiResponse($status, ['success' => false, 'message' => $message]);
 }
+
+function apiPositiveInteger(mixed $value, string $field, int $max = PHP_INT_MAX): int
+{
+    if ((!is_int($value) && !is_string($value)) || !preg_match('/^[1-9][0-9]*$/D', (string)$value)
+        || filter_var($value, FILTER_VALIDATE_INT, ['options' => ['max_range' => $max]]) === false) {
+        apiError(400, 'Invalid ' . $field);
+    }
+    return (int)$value;
+}
+
+function apiListUserId(array $data, ?int $authenticatedUser): int
+{
+    if ($authenticatedUser !== null && !array_key_exists('user_id', $data)) {
+        return $authenticatedUser;
+    }
+    $requestedUser = apiPositiveInteger($data['user_id'] ?? null, 'user_id');
+    if ($authenticatedUser !== null && $requestedUser !== $authenticatedUser) {
+        apiError(403, 'Access to requested user denied');
+    }
+    return $requestedUser;
+}
+
+function apiCursorPage(array $rows, int $limit): array
+{
+    $next = null;
+    if (count($rows) > $limit) {
+        array_pop($rows);
+        $next = (int)$rows[array_key_last($rows)]['id'];
+    }
+    return [$rows, $next];
+}

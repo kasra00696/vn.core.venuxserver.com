@@ -137,6 +137,30 @@ const {randomBytes} = require('node:crypto');
         assert.equal((await status.json()).status, 'paid');
         assert.equal((await profile()).balance_irr, 500000);
 
+        const otherService = {Authorization: 'Service othershop:' + process.env.WEB_TEST_SERVICE_KEY};
+        const byOrder = 'api/invoices.php?action=status&client_order_id=' + create.client_order_id;
+        assert.equal((await (await request(byOrder, 200, {headers: service})).json()).invoice_num, invoice);
+        await request('api/invoices.php?action=status&client_order_id=TEST-TOP-UP', 404, {headers: service});
+        await request(byOrder, 404, {headers: otherService});
+        await request(byOrder, 403, {headers: bearer});
+        const retryInvoice = await (await request('api/invoices.php?action=create', 200, {
+            method:'POST', headers:service, data:{...create, idempotency_key:'separate-invoice'},
+        })).json();
+        await request(byOrder, 409, {headers: service});
+        const invoiceList = 'api/invoices.php?action=list';
+        const invoicesPage = await (await request(invoiceList + '&limit=1', 200, {headers: bearer})).json();
+        assert.deepEqual(invoicesPage.invoices.map(i => i.invoice_num), [retryInvoice.invoice_num]);
+        const nextInvoices = await (await request(invoiceList + '&limit=1&before_id=' + invoicesPage.next_before_id,
+            200, {headers: bearer})).json();
+        assert.deepEqual(nextInvoices.invoices.map(i => i.invoice_num), [invoice]);
+        assert.equal(nextInvoices.next_before_id, null);
+        await request(invoiceList + '&user_id=999999', 403, {headers: bearer});
+        const clientInvoices = await (await request(invoiceList + '&user_id=' + user.id, 200, {headers: service})).json();
+        assert.equal(clientInvoices.invoices.length, 2);
+        const foreignInvoices = await (await request(invoiceList + '&user_id=' + user.id, 200, {headers: otherService})).json();
+        assert.deepEqual(foreignInvoices.invoices, []);
+        await request(invoiceList, 401);
+
         const verified = await request('api/invoices.php?action=verify', 200, {
             method:'POST', headers:service, data:{invoice_num: invoice},
         });
@@ -197,6 +221,32 @@ const {randomBytes} = require('node:crypto');
         assert.deepEqual(await wallet(200), credited);
         assert.equal((await profile()).balance_irr, 400000);
         assert.equal((await balance(200)).balance_irr, 400000);
+
+        const lookup = {action:'transaction_status', reference_id:purchase.reference_id};
+        const receipt = await wallet(200, lookup);
+        assert.equal(receipt.transaction_id, paid.transaction_id);
+        assert.equal(receipt.status, 'posted');
+        assert.equal(receipt.amount_irr, 200000);
+        assert.equal(receipt.balance_before, 600000);
+        assert.equal(receipt.balance_after, 400000);
+        await wallet(404, lookup, otherService);
+        await wallet(403, lookup, bearer);
+        await wallet(400, {...lookup, reference_id:'bad reference'});
+        const history = {action:'transactions', limit:1};
+        const transactionPage = await wallet(200, history, bearer);
+        assert.deepEqual(transactionPage.transactions.map(t => t.transaction_id), [paid.transaction_id]);
+        const nextTransactions = await wallet(200, {...history, before_id:transactionPage.next_before_id}, bearer);
+        assert.deepEqual(nextTransactions.transactions.map(t => t.transaction_id), [credited.transaction_id]);
+        const userHistory = await wallet(200, {...history, limit:50}, bearer);
+        assert.deepEqual(userHistory.transactions.map(t => t.type), ['withdraw', 'deposit', 'gateway_deposit']);
+        const clientHistory = await wallet(200, {...history, limit:50});
+        assert.deepEqual(clientHistory.transactions.map(t => t.type), ['withdraw', 'deposit']);
+        assert.deepEqual((await wallet(200, history, otherService)).transactions, []);
+        assert.equal((await wallet(200, {...history, type:'deposit', from:'2000-01-01', to:'2099-01-01'}, bearer))
+            .transactions[0].transaction_id, credited.transaction_id);
+        await wallet(403, {...history, user_id:999999}, bearer);
+        await wallet(400, {...history, from:'2024-02-30'}, bearer);
+        await wallet(400, {...history, limit:101}, bearer);
 
         await request('api/sms.php?action=send', 401, {method: 'POST'});
         const sms = await request('api/sms.php?action=send', 200, {

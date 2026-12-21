@@ -13,6 +13,69 @@ function coreWalletBalance(PDO $pdo, int $userId): int
     return (int)$balance;
 }
 
+function coreWalletReceipt(PDO $pdo, string $client, string $reference): ?array
+{
+    $query = $pdo->prepare('SELECT t.id, w.user_id, t.amount, t.balance_after, t.type, t.created_at
+        FROM core_wallet_requests r JOIN wallet_transactions t ON t.id = r.transaction_id
+        JOIN wallets w ON w.id = t.wallet_id
+        WHERE r.client_id = ? AND r.reference_id = ?');
+    $query->execute([$client, $reference]);
+    $row = $query->fetch();
+    if (!$row) {
+        return null;
+    }
+    return [
+        'transaction_id' => (int)$row['id'],
+        'user_id' => (int)$row['user_id'],
+        'reference_id' => $reference,
+        'action' => $row['type'],
+        'status' => 'posted',
+        'amount_irr' => abs((int)$row['amount']),
+        'balance_before' => (int)$row['balance_after'] - (int)$row['amount'],
+        'balance_after' => (int)$row['balance_after'],
+        'created_at' => $row['created_at'],
+    ];
+}
+
+function coreWalletHistory(PDO $pdo, int $userId, ?string $clientId, ?int $beforeId, int $limit, array $filters): array
+{
+    $scope = '';
+    $params = [];
+    if ($clientId !== null) {
+        $scope = 'JOIN core_wallet_requests r ON r.transaction_id = t.id AND r.client_id = ?';
+        $params[] = $clientId;
+    }
+    $where = ['w.user_id = ?'];
+    $params[] = $userId;
+    if ($beforeId !== null) {
+        $where[] = 't.id < ?';
+        $params[] = $beforeId;
+    }
+    foreach (['type' => 't.type = ?', 'from' => 't.created_at >= ?', 'to' => 't.created_at < ?'] as $key => $condition) {
+        if (isset($filters[$key])) {
+            $where[] = $condition;
+            $params[] = $filters[$key];
+        }
+    }
+    $predicates = implode(' AND ', $where);
+    $fetchCount = $limit + 1;
+    $query = $pdo->prepare("SELECT t.id, t.amount, t.balance_after, t.type, t.service_source, t.reference_id, t.created_at
+        FROM wallets w JOIN wallet_transactions t ON t.wallet_id = w.id
+        {$scope} WHERE {$predicates} ORDER BY t.id DESC LIMIT {$fetchCount}");
+    $query->execute($params);
+    [$rows, $next] = apiCursorPage($query->fetchAll(), $limit);
+    $transactions = array_map(static fn(array $row): array => [
+        'transaction_id' => (int)$row['id'],
+        'amount_irr' => (int)$row['amount'],
+        'balance_after' => (int)$row['balance_after'],
+        'type' => $row['type'],
+        'service_source' => $row['service_source'],
+        'reference_id' => $row['reference_id'],
+        'created_at' => $row['created_at'],
+    ], $rows);
+    return ['user_id' => $userId, 'transactions' => $transactions, 'next_before_id' => $next];
+}
+
 // Caller holds the wallet row lock inside the same transaction as the receipt.
 function corePostWalletEntry(PDO $pdo, array $wallet, int $delta, string $type, string $client,
     string $reference, string $description, ?string $authority = null): int

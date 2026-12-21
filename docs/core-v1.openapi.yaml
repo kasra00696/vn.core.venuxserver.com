@@ -6,17 +6,53 @@ servers:
   - url: https://core.venuxserver.com
 paths:
   /api/invoices.php:
-    post:
-      summary: Issue or check an invoice
+    get:
+      summary: Check invoice status or list a user's invoices
+      description: A user token grants access to the user's own invoices. Order ID lookup requires invoices.read. Service listing requires invoices.list and is limited to invoices issued by that service.
       security:
         - Service: []
+        - Bearer: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema: {type: string, enum: [status, list]}
+        - name: invoice_num
+          in: query
+          schema: {type: string}
+        - name: authority
+          in: query
+          schema: {type: string}
+        - name: client_order_id
+          in: query
+          schema: {type: string, maxLength: 64}
+        - name: user_id
+          in: query
+          description: Required for service listing. Inferred from a user token.
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: before_id
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Current invoice state or a page of invoices with next_before_id
+        '409': {description: More than one invoice matches the order ID}
+    post:
+      summary: Issue, check, verify, or list invoices
+      description: Listing and status use the same filters as GET. Issuing a new invoice and verifying with the gateway require service credentials.
+      security:
+        - Service: []
+        - Bearer: []
       parameters:
         - name: action
           in: query
           required: true
           schema:
             type: string
-            enum: [create, status, verify]
+            enum: [create, status, verify, list]
       requestBody:
         required: true
         content:
@@ -36,9 +72,18 @@ paths:
                   required: [invoice_num]
                   properties:
                     invoice_num: {type: string}
+                - type: object
+                  required: [client_order_id]
+                  properties:
+                    client_order_id: {type: string, maxLength: 64}
+                - type: object
+                  properties:
+                    user_id: {type: integer, format: int64, minimum: 1}
+                    limit: {type: integer, minimum: 1, maximum: 100, default: 50}
+                    before_id: {type: integer, format: int64, minimum: 1}
       responses:
         '200':
-          description: Current invoice state
+          description: Current invoice state or a page of invoices with next_before_id
           content:
             application/json:
               schema:
@@ -50,36 +95,50 @@ paths:
                   remaining_seconds: {type: integer}
                   payable: {type: boolean}
                   reused: {type: boolean}
+                  invoices: {type: array, items: {type: object}}
+                  next_before_id: {type: integer, format: int64, nullable: true}
         '409': {description: Invoice conflict}
         default: {description: 'Invalid request, authorization failure or provider failure'}
   /api/wallet.php:
     post:
-      summary: Read available balance or post a deposit or withdrawal
-      description: Requires wallet.balance, wallet.deposit or wallet.withdraw according to action. Retry transfers with the same reference and identical fields.
+      summary: Read wallet balance, receipts or history, or post a transfer
+      description: Each action requires its matching wallet permission. For transactions, a user token grants access to that user's full history. A service can see its own transfers for the supplied user_id.
       security:
         - Service: []
+        - Bearer: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [action, user_id]
+              required: [action]
               oneOf:
-                - properties:
+                - required: [user_id]
+                  properties:
                     action: {enum: [balance]}
-                - required: [amount_irr, reference_id, description]
+                - required: [user_id, amount_irr, reference_id, description]
                   properties:
                     action: {enum: [deposit, withdraw]}
+                - required: [reference_id]
+                  properties:
+                    action: {enum: [transaction_status]}
+                - properties:
+                    action: {enum: [transactions]}
               properties:
-                action: {type: string, enum: [balance, deposit, withdraw]}
+                action: {type: string, enum: [balance, deposit, withdraw, transaction_status, transactions]}
                 user_id: {type: integer, format: int64, minimum: 1}
                 amount_irr: {type: integer, format: int64, minimum: 1}
                 reference_id: {type: string, pattern: '^[A-Za-z0-9_.:-]{1,100}$'}
                 description: {type: string, minLength: 1, maxLength: 250}
+                limit: {type: integer, minimum: 1, maximum: 100, default: 50}
+                before_id: {type: integer, format: int64, minimum: 1}
+                type: {type: string}
+                from: {type: string, format: date, description: Inclusive start date}
+                to: {type: string, format: date, description: Exclusive end date}
       responses:
         '200':
-          description: Available balance in IRR or original transaction receipt
+          description: Available balance in IRR, transaction receipt, or a page of transactions
           content:
             application/json:
               schema:
@@ -93,9 +152,14 @@ paths:
                   balance_before: {type: integer, format: int64}
                   balance_after: {type: integer, format: int64}
                   reference_id: {type: string}
+                  action: {type: string, enum: [deposit, withdraw]}
+                  status: {type: string, enum: [posted]}
+                  created_at: {type: string}
+                  transactions: {type: array, items: {type: object}}
+                  next_before_id: {type: integer, format: int64, nullable: true}
         '400': {description: Invalid fields or action}
         '403': {description: Missing service permission}
-        '404': {description: Active account or wallet missing}
+        '404': {description: Active account, wallet or matching receipt missing}
         '405': {description: POST required}
         '409': {description: 'Insufficient funds, unavailable wallet or conflicting reference'}
         '503': {description: Temporary failure}
@@ -138,6 +202,9 @@ paths:
         default: {description: Authentication operation failed}
 components:
   securitySchemes:
+    Bearer:
+      type: http
+      scheme: bearer
     Service:
       type: apiKey
       in: header

@@ -124,7 +124,8 @@ async function main() {
         writeFileSync(join(sandbox, 'config', 'integrations.local.php'), `<?php
             return ['testshop' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
-                'permissions' => ['invoices.create', 'invoices.read', 'wallet.topup', 'wallet.deposit', 'wallet.withdraw', 'sms.send', 'sms.credit', 'sms.status'],
+                'permissions' => ['invoices.create', 'invoices.read', 'invoices.list', 'wallet.topup', 'wallet.deposit',
+                    'wallet.withdraw', 'wallet.transaction_status', 'wallet.transactions', 'sms.send', 'sms.credit', 'sms.status'],
                 'payment_callbacks' => ['https://shop.example.test/payment'],
             ], 'reader' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
@@ -132,6 +133,9 @@ async function main() {
             ], 'creditonly' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
                 'permissions' => ['wallet.deposit'],
+            ], 'othershop' => [
+                'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
+                'permissions' => ['invoices.read', 'invoices.list', 'wallet.transaction_status', 'wallet.transactions'],
             ]];
         `);
         await browserChecks();

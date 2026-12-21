@@ -128,7 +128,9 @@ php -r '$key = bin2hex(random_bytes(32)); echo "VENUX_API_SECRET=$key\nVNSERVER_
 
 ## کیف پول سرویس‌ها
 
-مسیر `POST /api/wallet.php` `balance`، `deposit` و `withdraw` را می‌پذیرد. [قرارداد درخواست و پاسخ](docs/VENUX_CORE_API_SPECIFICATION.md) و [OpenAPI](docs/core-v1.openapi.yaml) را ببینید. پرداخت آنلاین همچنان با صدور فاکتور و تأیید درگاه انجام می‌شود.
+مسیر `POST /api/wallet.php` اکشن‌های `balance`، `deposit`، `withdraw`، `transaction_status` و `transactions` را می‌پذیرد. [قرارداد درخواست و پاسخ](docs/VENUX_CORE_API_SPECIFICATION.md) و [OpenAPI](docs/core-v1.openapi.yaml) را ببینید. پرداخت آنلاین با صدور فاکتور و تأیید درگاه انجام می‌شود.
+
+برای انتشار قابلیت‌های استعلام رسید و فهرست فاکتور، پس از Update from Remote دستورهای `apply` و `check` مرحلهٔ ۳ را اجرا کنید تا ایندکس جست‌وجوی فاکتور بر اساس سفارش ثبت شود. اگر نسخهٔ پیشین کیف پول روی سرور منتشر شده، مراحل تعیین تکلیف رزروها مربوط به همان ارتقای قبلی است. مجوزهای `wallet.transaction_status`، `wallet.transactions` و `invoices.list` را به سرویس‌هایی بدهید که به این عملیات نیاز دارند.
 
 ### ارتقای نسخهٔ ۲۰۲۶/۱۲/۲۱
 

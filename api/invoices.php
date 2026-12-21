@@ -45,6 +45,44 @@ function createInvoice(PDO $pdo, array $client, array $data): array
     return issueInvoice($pdo, $client['id'], $userId, $amount, $description, $callback, $orderId, $key, $kind);
 }
 
+function listUserInvoices(PDO $pdo, array $data): array
+{
+    $client = integrationClient('invoices.list');
+    $authenticatedUser = $client ? null : activeCoreUserId($pdo, coreBearerToken());
+    if (!$client && $authenticatedUser === null) apiError(401, 'احراز هویت برای فهرست فاکتورها لازم است.');
+    $userId = apiListUserId($data, $authenticatedUser);
+    $limit = apiPositiveInteger($data['limit'] ?? 50, 'limit', 100);
+    $where = ['user_id = ?'];
+    $params = [$userId];
+    if ($client) {
+        $where[] = 'BINARY client_id = BINARY ?';
+        $params[] = $client['id'];
+    }
+    if (isset($data['before_id'])) {
+        $where[] = 'id < ?';
+        $params[] = apiPositiveInteger($data['before_id'], 'before_id');
+    }
+    $predicates = implode(' AND ', $where);
+    $fetchCount = $limit + 1;
+    $query = $pdo->prepare("SELECT id, invoice_num, client_order_id, amount_irr, description, status, authority,
+            payment_ref_id, created_at, expires_at, paid_at, (expires_at <= NOW()) AS checkout_expired
+        FROM invoices WHERE {$predicates} ORDER BY id DESC LIMIT {$fetchCount}");
+    $query->execute($params);
+    [$rows, $next] = apiCursorPage($query->fetchAll(), $limit);
+    $invoices = array_map(static fn(array $row): array => [
+        'invoice_num' => $row['invoice_num'],
+        'client_order_id' => $row['client_order_id'],
+        'amount_irr' => (int)$row['amount_irr'],
+        'description' => $row['description'],
+        'status' => invoiceStatus($row),
+        'payment_ref_id' => $row['payment_ref_id'],
+        'created_at' => $row['created_at'],
+        'expires_at' => $row['expires_at'],
+        'paid_at' => $row['paid_at'],
+    ], $rows);
+    return ['success' => true, 'user_id' => $userId, 'invoices' => $invoices, 'next_before_id' => $next];
+}
+
 $pdo = getDBConnection();
 $body = json_decode(file_get_contents('php://input'), true);
 $input = array_replace($_POST, is_array($body) ? $body : []);
@@ -69,6 +107,13 @@ try {
         apiResponse($status, $response);
     }
 
+    if ($action === 'list') {
+        if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'POST'], true)) {
+            header('Allow: GET, POST');
+            apiError(405, 'فهرست فاکتورها با GET یا POST دریافت می‌شود.');
+        }
+        apiResponse(200, listUserInvoices($pdo, $data));
+    }
     if (!in_array($action, ['status', 'verify'], true)) {
         apiError(400, 'عملیات فاکتور نامعتبر است.');
     }
@@ -85,7 +130,26 @@ try {
     $number = trim($number);
     $authority = trim($authority);
     if ($number === '' && $authority === '') {
-        apiError(400, 'شماره فاکتور یا شناسه درگاه لازم است.');
+        if ($action !== 'status' || !isset($data['client_order_id'])) {
+            apiError(400, 'شماره فاکتور یا شناسه درگاه لازم است.');
+        }
+        if (!$client) apiError(403, 'اعتبارنامه سرویس برای استعلام با شناسه سفارش لازم است.');
+        $orderId = $data['client_order_id'];
+        if (!is_string($orderId) || trim($orderId) === '' || mb_strlen($orderId) > 64) {
+            apiError(400, 'شناسه سفارش نامعتبر است.');
+        }
+        $orderId = trim($orderId);
+        $lookup = $pdo->prepare('SELECT invoice_num FROM invoices
+            WHERE client_id = ? AND client_order_id = ?
+                AND BINARY client_id = BINARY ? AND BINARY client_order_id = BINARY ?
+            ORDER BY id DESC LIMIT 2');
+        $lookup->execute([$client['id'], $orderId, $client['id'], $orderId]);
+        $matches = $lookup->fetchAll(PDO::FETCH_COLUMN);
+        if (!$matches) apiError(404, 'فاکتور یافت نشد.');
+        if (count($matches) > 1) {
+            apiResponse(409, ['success' => false, 'error_code' => 'AMBIGUOUS_CLIENT_ORDER_ID']);
+        }
+        $number = $matches[0];
     }
     $invoice = findInvoice($pdo, $number, $authority);
     if (!$invoice || !(($client && $invoice['client_id'] === $client['id'])
