@@ -56,7 +56,7 @@ try {
         require_once __DIR__ . '/../includes/wallet_renewals.php';
         coreWalletRenewalRequest($pdo, $match[1], $input);
     }
-    if ($action === 'service_refund' || $action === 'service_refund_preview') {
+    if (in_array($action, ['service_refund', 'service_refund_preview', 'resize_refund', 'resize_refund_preview'], true)) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405, 'POST required');
         $client = integrationClient('invoices.refund');
         if (!$client) apiError(403, 'Service permission required');
@@ -65,7 +65,8 @@ try {
             apiResponse(200, refundServiceInvoice($pdo, $client['id'],
                 is_string($input['invoice_num'] ?? null) ? $input['invoice_num'] : '',
                 (int)filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT),
-                (int)filter_var($input['amount_irr'] ?? null, FILTER_VALIDATE_INT), $action === 'service_refund_preview'));
+                (int)filter_var($input['amount_irr'] ?? null, FILTER_VALIDATE_INT), str_ends_with($action, '_preview'),
+                str_starts_with($action, 'resize_') ? (is_string($input['resize_key'] ?? null) ? $input['resize_key'] : '') : null));
         } catch (DomainException $error) {
             apiResponse(409, ['success' => false, 'error_code' => $error->getMessage()]);
         }
