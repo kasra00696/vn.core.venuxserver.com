@@ -14,6 +14,7 @@ header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
 if (isset($_GET['download'])) {
     $file = match ($_GET['download']) {
+        'setup' => 'SSO_SITE_SETUP_FA.md',
         'guide' => 'SSO_API_FA.md',
         'php' => 'VenuxIdentity.php',
         default => null,
@@ -256,7 +257,7 @@ require __DIR__.'/layout_header.php';
 <?php endif ?>
 <?php if ($tab==='tools'): ?>
 <section><div class="toolbar"><h2>اتصال سایت با فرم اختصاصی</h2>
-<a href="?download=guide">دانلود راهنمای API</a><a href="?download=php">نمونهٔ PHP</a></div></section>
+<a href="?download=setup">راهنمای راه‌اندازی سایت</a><a href="?download=guide">دانلود راهنمای API</a><a href="?download=php">نمونهٔ PHP</a></div></section>
 <section>
 <h2>آزمایش ورود بدون نمایش فرم Core</h2>
 <p>آدرس بازگشت را با تنظیمات سرویس تطبیق دهید و ساخت چالش S256 و دسترسی مرورگر به کوکی را بررسی کنید.</p>
