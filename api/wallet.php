@@ -10,16 +10,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
     apiError(405, 'POST required');
 }
-$body = json_decode(file_get_contents('php://input'), true, 32, JSON_BIGINT_AS_STRING);
-$data = is_array($body) ? $body : $_POST;
+$data = defined('CORE_SYSTEM_CLIENT') ? $payload : apiRequestBody();
 $action = $data['action'] ?? $_GET['action'] ?? '';
 if (!in_array($action, ['deposit', 'withdraw', 'balance', 'transaction_status', 'transactions'], true)) {
     apiError(400, 'Invalid wallet action');
 }
-$client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('wallet.' . $action);
-if (!$client && $action !== 'transactions') apiError(403, 'Service permission required');
-
 try {
+    $client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('wallet.' . $action);
+    if (!$client && $action !== 'transactions') apiError(403, 'Service permission required');
     if ($action === 'transaction_status') {
         $reference = $data['reference_id'] ?? null;
         if (!is_string($reference) || !preg_match('/^[A-Za-z0-9_.:-]{1,100}$/D', $reference)) {

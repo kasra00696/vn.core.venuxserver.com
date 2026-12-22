@@ -18,7 +18,7 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
 $isJson = $redirectUri === '' && (
-    str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') ||
+    apiContentType() === 'application/json' ||
     (!empty($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false) ||
     (!empty($_POST['format']) && $_POST['format'] === 'json') ||
     (!empty($_GET['format']) && $_GET['format'] === 'json')
@@ -31,17 +31,19 @@ $accountQuery = $ssoQuery;
 $method = $_SERVER['REQUEST_METHOD'];
 $authUiEnabled = VenuxModuleManager::isModuleEnabled('auth_ui');
 
-if ($method === 'POST' && $isJson) {
-    $json = json_decode(file_get_contents('php://input'), true);
-    $input = array_replace($_POST, is_array($json) ? $json : []);
+if ($isJson) {
+    header('Content-Type: application/json; charset=utf-8');
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        apiError(405, 'متد ارسالی نامعتبر است.');
+    }
+    $input = apiRequestBody();
     $identifier = $input['identifier'] ?? $input['username'] ?? '';
     $password = $input['password'] ?? '';
     $res = is_string($identifier) && is_string($password)
         ? attemptClientLogin($pdo, $identifier, $password, true, $input['otp'] ?? '')
         : ['success' => false, 'message' => 'اطلاعات ورود نامعتبر است.'];
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($res, JSON_UNESCAPED_UNICODE);
-    exit;
+    apiResponse(200, $res);
 }
 
 if (!$isJson && $authUiEnabled) {

@@ -175,6 +175,7 @@ function settleCoreInvoice(PDO $pdo, array $invoice): ?array
             $pdo->prepare('INSERT INTO invoice_notification_jobs (invoice_id, provider_local_id) VALUES (?, ?)')
                 ->execute([$current['id'], random_int(1000000000000, 9007199254740991)]);
         }
+        $current = findInvoice($pdo, $current['invoice_num']);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -184,8 +185,6 @@ function settleCoreInvoice(PDO $pdo, array $invoice): ?array
         throw $e;
     }
 
-    $current['status'] = 'paid';
-    $current['payment_ref_id'] = $result['ref_id'];
     error_log('Payment settlement confirmed for invoice ' . $current['invoice_num']);
     if ($alreadyRecorded) {
         return $current;

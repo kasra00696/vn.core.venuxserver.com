@@ -21,6 +21,7 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
 $isJson = (
+    apiContentType() === 'application/json' ||
     (!empty($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false) ||
     (!empty($_POST['format']) && $_POST['format'] === 'json') ||
     (!empty($_GET['format']) && $_GET['format'] === 'json')
@@ -73,11 +74,14 @@ if (!VenuxModuleManager::isModuleEnabled('password_reset')) {
 require_once __DIR__ . '/modules/password_reset/service.php';
 
 // پردازش درخواست‌های API و فرم‌های AJAX
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $rawInput = file_get_contents('php://input');
-    $jsonBody = json_decode($rawInput, true);
-    $data = array_replace($_POST, is_array($jsonBody) ? $jsonBody : []);
+if ($isJson && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Content-Type: application/json; charset=utf-8');
+    header('Allow: POST');
+    apiError(405, 'متد ارسالی نامعتبر است.');
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=utf-8');
+    $data = apiRequestBody();
     foreach (['identifier', 'channel', 'code', 'reset_token', 'new_password'] as $field) {
         if (isset($data[$field]) && !is_string($data[$field])) {
             apiError(400, 'فرمت اطلاعات بازیابی نامعتبر است.');

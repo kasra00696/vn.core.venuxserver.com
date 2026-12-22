@@ -20,16 +20,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/../includes/client_auth.php';
 require_once __DIR__ . '/../includes/sso_browser_handoff.php';
-$pdo = getDBConnection();
 header('X-Request-ID: '.coreRequestId());
 
-// خواندن بدنه JSON و ادغام با پارامترهای درخواست
-$rawInput = file_get_contents('php://input');
-$jsonBody = json_decode($rawInput, true);
-$input = array_replace($_POST, is_array($jsonBody) ? $jsonBody : []);
+$input = apiRequestBody();
 $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
-if (in_array($action, ['login', 'register', 'update_profile', 'logout', 'exchange_code'], true)
+if (!is_string($action)) apiError(400, 'عملیات احراز هویت نامعتبر است.');
+if (in_array($action, ['login', 'register', 'update_profile', 'logout', 'exchange_code',
+        'sms_request', 'sms_verify', 'email_request', 'email_verify'], true)
     && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
     apiError(405, 'این عملیات با POST انجام می‌شود.');
@@ -37,11 +35,6 @@ if (in_array($action, ['login', 'register', 'update_profile', 'logout', 'exchang
 $bodyToken = $input['token'] ?? '';
 $token = coreBearerToken() ?: (is_string($bodyToken) ? trim($bodyToken) : '');
 
-$service = null;
-if (in_array($action, ['login','register'], true) && str_starts_with(coreAuthorizationHeader(), 'Service ')) {
-    $service = integrationClient('sso.browser_session');
-    if (!$service) apiError(401, 'سرویس مجاز نیست.');
-}
 function finishIdentityRequest(PDO $pdo, array $res, ?array $handoff, ?array $service, string $action): never
 {
     $res = attachSsoHandoff($pdo, $res, $handoff);
@@ -54,10 +47,20 @@ function finishIdentityRequest(PDO $pdo, array $res, ?array $handoff, ?array $se
     apiResponse($status, $res);
 }
 
+$pdo = getDBConnection();
+set_exception_handler(static function (Throwable $e) use ($pdo): never {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    coreIncident($pdo, 'auth.api', $e);
+    apiError(503, 'سرویس احراز هویت موقتاً در دسترس نیست.');
+});
+$service = null;
+if (in_array($action, ['login','register'], true) && str_starts_with(coreAuthorizationHeader(), 'Service ')) {
+    $service = integrationClient('sso.browser_session');
+    if (!$service) apiError(401, 'سرویس مجاز نیست.');
+}
 switch ($action) {
     case 'sms_request':
     case 'sms_verify':
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405,'POST required');
         $service = integrationClient('sso.browser_session');
         if (empty($service['sms_login'])) apiError(403,'ورود پیامکی برای این سرویس فعال نیست.');
         require_once __DIR__.'/../includes/sso_email.php';
@@ -81,7 +84,6 @@ switch ($action) {
         finishIdentityRequest($pdo,$res,$handoff,$service,'login');
     case 'email_request':
     case 'email_verify':
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405,'POST required');
         $service = integrationClient('sso.browser_session');
         if (empty($service['managed']) || !$service['email_login']) apiError(403,'ورود ایمیلی فعال نیست.');
         require_once __DIR__.'/../includes/sso_email.php';
@@ -191,13 +193,13 @@ switch ($action) {
         // به‌روزرسانی زمان آخرین استفاده از توکن
         $pdo->prepare("UPDATE user_tokens SET last_used_at = NOW() WHERE id = ?")->execute([$tokData['id']]);
 
-        echo json_encode([
+        apiResponse(200, [
             'success' => true,
             'user'    => ssoClaims([
                 'id'           => $userId,
                 'uuid'         => $tokData['uuid'],
                 'username'     => $tokData['username'],
-                'display_name' => $tokData['display_name'] ?: $tokData['username'],
+                'display_name' => ($tokData['display_name'] ?? '') === '' ? $tokData['username'] : $tokData['display_name'],
                 'phone'        => $tokData['phone'],
                 'email'        => $tokData['email'],
                 'is_verified'  => (bool)$tokData['is_verified'],
@@ -205,8 +207,7 @@ switch ($action) {
             ], $client, $access['scopes'] ?? null),
             'client_id' => $access['client_id'] ?? null,
             'expires_at' => $tokData['expires_at']
-        ] + ($action === 'profile' ? ['transactions' => $transactions] : []), JSON_UNESCAPED_UNICODE);
-        break;
+        ] + ($action === 'profile' ? ['transactions' => $transactions] : []));
 
     case 'update_profile':
 
@@ -222,8 +223,6 @@ switch ($action) {
             echo json_encode(['success' => false, 'message' => 'توکن منقضی یا نامعتبر است. مجدداً وارد شوید.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
-
-
 
         // دریافت اطلاعات کنونی کاربر
         $currUserStmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
@@ -241,15 +240,12 @@ switch ($action) {
             }
         }
         $displayName = trim($input['display_name'] ?? '');
-        if (empty($displayName)) {
-            $displayName = $currUser['display_name'] ?: $currUser['username'];
+        if ($displayName === '') {
+            $displayName = ($currUser['display_name'] ?? '') === '' ? $currUser['username'] : $currUser['display_name'];
         }
 
         $emailInput = trim($input['email'] ?? '');
-        $cleanEmail = ($emailInput !== '') ? $emailInput : ($currUser['email'] ?: null);
-
         $phoneInput = corePhone($input['phone'] ?? '');
-        $cleanPhone = ($phoneInput !== '') ? $phoneInput : ($currUser['phone'] ?: null);
 
         if (mb_strlen($displayName) > 100
             || ($emailInput !== '' && !filter_var($emailInput, FILTER_VALIDATE_EMAIL))
@@ -257,16 +253,19 @@ switch ($action) {
             apiError(400, 'فرمت نام، ایمیل یا شماره موبایل نامعتبر است.');
         }
 
-        if ($cleanPhone !== $currUser['phone'] || $cleanEmail !== $currUser['email']) {
+        if (($phoneInput !== '' && $phoneInput !== $currUser['phone'])
+            || ($emailInput !== '' && $emailInput !== $currUser['email'])) {
             apiError(409, 'برای تغییر شماره یا ایمیل، از بخش امنیت حساب ونوکس استفاده کنید.');
         }
 
+        $pdo->beginTransaction();
         $upStmt = $pdo->prepare("UPDATE users SET display_name = ?, updated_at = NOW()
             WHERE users.id = ? AND users.status = 'active' AND EXISTS (
                 SELECT 1 FROM user_tokens t WHERE t.user_id = users.id AND t.token = ? AND t.expires_at > NOW()
             )");
         $upStmt->execute([$displayName, $userId, coreTokenDigest($token)]);
         if ($upStmt->rowCount() === 0 && activeCoreUserId($pdo, $token) === null) {
+            $pdo->rollBack();
             apiError(401, 'نشست کاربر دیگر معتبر نیست.');
         }
 
@@ -279,21 +278,21 @@ switch ($action) {
         $userRow->execute([$userId]);
         $u = $userRow->fetch();
 
-        echo json_encode([
+        $pdo->commit();
+        apiResponse(200, [
             'success' => true,
             'message' => 'مشخصات شما با موفقیت در هسته مرکزی به‌روزرسانی شد.',
             'user'    => [
                 'id'           => (int)$u['id'],
                 'uuid'         => $u['uuid'],
                 'username'     => $u['username'],
-                'display_name' => $u['display_name'] ?: $u['username'],
+                'display_name' => $u['display_name'],
                 'phone'        => $u['phone'],
                 'email'        => $u['email'],
                 'is_verified'  => (bool)$u['is_verified'],
                 'balance_irr'  => (int)$u['balance_irr']
             ]
-        ], JSON_UNESCAPED_UNICODE);
-        break;
+        ]);
 
     case 'logout':
         if (!preg_match('/^[a-f0-9]{64}$/iD', $token)) {

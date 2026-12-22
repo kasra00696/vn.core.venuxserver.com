@@ -24,21 +24,21 @@ function reserveSmsRequest(PDO $pdo, array $client): bool
     return $stmt->rowCount() === 1;
 }
 
-$pdo = getDBConnection();
-$body = json_decode(file_get_contents('php://input'), true);
-$data = array_replace($_GET, $_POST, is_array($body) ? $body : []);
+$input = apiRequestBody();
+$data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 
 try {
+    $pdo = getDBConnection();
     if ($action === 'status') {
         $client = integrationClient('sms.status');
         $userId = activeCoreUserId($pdo, coreBearerToken());
         if (!$client && $userId === null) {
             apiError(401, 'احراز هویت برای استعلام پیامک لازم است.');
         }
-        $logId = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
-        $messageId = is_string($data['message_id'] ?? null) ? trim($data['message_id']) : '';
-        if (!$logId && $messageId === '') {
+        $logId = isset($data['id']) ? apiPositiveInteger($data['id'], 'id') : null;
+        $messageId = $data['message_id'] ?? '';
+        if ($logId === null && (!is_string($messageId) || trim($messageId) === '')) {
             apiError(400, 'شناسه لاگ یا شناسه پیامک لازم است.');
         }
         $lookup = $logId ? 's.id' : 's.kavenegar_message_id';
@@ -46,7 +46,7 @@ try {
         $stmt = $pdo->prepare("SELECT s.id, s.receptor, s.type, s.status, s.cost, s.kavenegar_message_id, s.created_at
             FROM sms_logs s LEFT JOIN integration_sms_logs m ON m.sms_log_id = s.id
             WHERE {$lookup} = ? AND {$scope} = ? LIMIT 1");
-        $stmt->execute([$logId ?: $messageId, $client ? $client['id'] : $userId]);
+        $stmt->execute([$logId ?? trim($messageId), $client ? $client['id'] : $userId]);
         $record = $stmt->fetch();
         if (!$record) {
             apiError(404, 'پیامک یافت نشد.');
@@ -78,7 +78,6 @@ try {
         header('Allow: POST');
         apiError(405, 'ارسال پیامک با POST انجام می‌شود.');
     }
-    $input = array_replace($_POST, is_array($body) ? $body : []);
     foreach (['receptor', 'mobile', 'phone', 'message', 'text', 'code', 'token', 'token2', 'token3', 'template', 'sender'] as $field) {
         if (isset($input[$field]) && !is_string($input[$field])) {
             apiError(400, 'نوع یکی از فیلدهای پیامک نامعتبر است.');
@@ -100,7 +99,7 @@ try {
     } else {
         $result = sendKavenegarLookup(
             $pdo, $receptor, trim((string)($input['template'] ?? '')), $code,
-            trim((string)($input['token2'] ?? '')) ?: null, trim((string)($input['token3'] ?? '')) ?: null
+            $input['token2'] ?? null, $input['token3'] ?? null
         );
     }
     if (!empty($result['log_id'])) {

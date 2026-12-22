@@ -54,6 +54,11 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await request('pay.php', 400);
         await request('callback_zarinpal.php', 400);
         await request('control/api_users.php', 401);
+        for (const endpoint of ['register.php', 'user_login.php', 'forgot_password.php']) {
+            const headers = {'Content-Type':'application/json'};
+            assert.equal((await request(endpoint,405,{headers})).headers().allow,'POST');
+            await request(endpoint,400,{method:'POST',headers,data:'{'});
+        }
         const id = randomBytes(5).toString('hex');
         const password = 'Test-only-' + id;
         for (const width of [390,1366]) {
@@ -116,6 +121,11 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         }
         const user = await profile();
         assert.equal(user.balance_irr, 0);
+        const literalSearch = await request('control/api_users.php?q=%25',200);
+        assert.deepEqual(await literalSearch.json(),[]);
+        await request('control/modules.php?ajax_doc=1&mod[]=sms_kavenegar',400);
+        await request('api/auth.php',400,{method:'POST',data:{action:true}});
+        await request('api/auth.php?action=sms_request',405);
         const create = {
             payment_kind: 'wallet_topup', amount_irr: 500000, user_token: otherToken,
             callback_url: 'https://shop.example.test/payment', client_order_id: 'test-top-up',
@@ -129,6 +139,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const payment = await request('pay.php?invoice=' + invoice, 303);
         assert.match(payment.headers().location, /^https:\/\/sandbox\.zarinpal\.com\/pg\/StartPay\//);
         const authority = payment.headers().location.split('/').pop();
+        await request('api/invoices.php?action=status&invoice=' + invoice + '&authority=wrong',404,{headers:service});
         const callback = 'callback_zarinpal.php?invoice=' + invoice + '&Authority=' + authority;
         const returned = await request(callback + '&Status=NOK', 303);
         assert.equal(new URL(returned.headers().location).searchParams.get('status'), 'failed');
@@ -175,6 +186,11 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await request('api/auth.php?action=update_profile', 200, {
             method:'POST', headers:bearer, data:{display_name:'Updated Person'},
         });
+        const edited = await request('api/auth.php?action=update_profile',200,{
+            method:'POST',headers:bearer,data:{display_name:'0'},
+        });
+        assert.equal((await edited.json()).user.display_name,'0');
+        assert.equal((await profile()).display_name,'0');
         await request('api/auth.php?action=exchange_code', 401, {method:'POST'});
         await request('forgot_password.php', 200, {method:'POST', data:{action:'request_otp', identifier:'api'+id+'@example.test'}});
         for (const action of ['verify_otp','complete_reset']) {
@@ -191,6 +207,9 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
             await wallet(400, {action});
         }
         await request('api/wallet.php?action=deposit', 405, {headers: service});
+        await request('api/wallet.php?action=transactions',400,{
+            method:'POST',headers:{...bearer,'Content-Type':'application/json'},data:'{',
+        });
         await wallet(403, {}, bearer);
         await wallet(403, {action:'withdraw'}, {});
         const reader = {Authorization:'Service reader:' + process.env.WEB_TEST_SERVICE_KEY};
@@ -259,8 +278,12 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.equal((await sms.json()).success, true);
         for (const action of ['send_otp','lookup']) {
             await request('api/sms.php?action=' + action, 200, {method:'POST', headers:service,
-                data:{receptor:'09123456789', template:'fixtureverify', code:'123456'}});
+                data:{receptor:'09123456789', template:'fixtureverify', code:action === 'lookup' ? '654321' : '123456',
+                    ...(action === 'lookup' ? {token2:'0',token3:'0'} : {})}});
         }
+        await request('api/sms.php?action=status&id=-1',400,{headers:service});
+        await request('api/sms.php?action=send',200,{method:'POST',headers:service,
+            data:{receptor:'09123456789',message:'0'}});
         for (const action of ['account_info', 'credit', 'status&message_id=12345']) {
             const response = await request('api/sms.php?action=' + action, 200, {headers:service});
             assert.equal((await response.json()).success, true);
@@ -345,6 +368,12 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const replay = await request('sso_session.php',303,handoff);
         assert.equal(new URL(replay.headers().location).searchParams.get('error'),'invalid_handoff');
         const oidc = 'api/oidc.php?action=';
+        const wrongMethod = await request(oidc+'token',405);
+        assert.equal(wrongMethod.headers().allow,'POST');
+        const noToken = await request(oidc+'userinfo',401);
+        assert.equal(noToken.headers()['www-authenticate'],'Bearer');
+        const badRedirect = await request(oidc+'authorize&client_id=portal&redirect_uri=https://example.test',400);
+        assert.equal((await badRedirect.json()).error,'invalid_request');
         const verifier = randomBytes(32).toString('hex');
         const authorize = await request(oidc+'authorize&'+new URLSearchParams({
             client_id:'portal',redirect_uri:loginCallback,state:id.repeat(4),nonce:id,scope:'openid profile',
@@ -382,6 +411,8 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const phpSession = (await page.context().cookies()).find(cookie=>cookie.name==='PHPSESSID');
         const keyHeaders = {Cookie:browserCookie+'; PHPSESSID='+phpSession.value};
         const csrf = await sso.locator('[name=csrf_token]').inputValue();
+        await request('api/passkey.php',405);
+        await request('api/passkey.php',400,{method:'POST',headers:keyHeaders,form:{mode:'unknown',csrf_token:csrf}});
         for (const mode of ['create','get','remove']) {
             const form = {mode,csrf_token:csrf};
             const postKey = async status => request('api/passkey.php',status,{method:'POST',headers:keyHeaders,form});
@@ -424,6 +455,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const key = await page.locator('#new-key').inputValue({timeout:3000});
         const sys = {Authorization:'System '+key};
         const endpoint = 'api/system.php?resource=wallet';
+        await request(endpoint,400,{method:'POST',headers:{...sys,'Content-Type':'application/json'},data:'[]'});
         await request('control/system_keys.php',403,{method:'POST',form:{revoke:'1'}});
         async function systemWallet(action, status, fields = {}, headers = sys) {
             const data = {user_id:user.id, ...fields, action};
@@ -467,10 +499,14 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
             })).json();
         }
         await systemInvoice('status',{invoice_num:invoice},404);
+        await systemInvoice('create',{amount_irr:100000, client_order_id:'offline-topup',payment_kind:'wallet_topup'},403);
         const internal = await systemInvoice('create',{amount_irr:100000, client_order_id:'offline-1'});
         assert.equal((await systemInvoice('status',{client_order_id:'offline-1'})).invoice_num,internal.invoice_num);
         assert.equal((await systemInvoice('list')).invoices.length,1);
-        assert.equal((await systemInvoice('verify',{invoice_num:internal.invoice_num})).status,'paid');
+        const firstVerification = await systemInvoice('verify',{invoice_num:internal.invoice_num});
+        assert.equal(firstVerification.status,'paid');
+        assert.ok(firstVerification.paid_at);
+        assert.deepEqual(await systemInvoice('verify',{invoice_num:internal.invoice_num}),firstVerification);
         await check('control/system_keys.php');
 
         console.log('Checking admin pages at mobile and desktop widths');

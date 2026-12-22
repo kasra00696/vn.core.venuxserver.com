@@ -1,4 +1,18 @@
 <?php
+$databaseTimezone = $fresh->query('SELECT @@session.time_zone')->fetchColumn();
+$phpTimezone = date_default_timezone_get();
+try {
+    date_default_timezone_set('UTC');
+    $fresh->exec("SET SESSION time_zone = '+05:30'");
+    $timeCheckToken = generateUserCoreToken($fresh, 1, 1);
+    $timeCheck = $fresh->prepare('SELECT TIMESTAMPDIFF(SECOND, NOW(), expires_at) FROM user_tokens WHERE token=?');
+    $timeCheck->execute([coreTokenDigest($timeCheckToken['token'])]);
+    expect(abs(86400 - (int)$timeCheck->fetchColumn()) <= 2, 'Token lifetime must use the database clock');
+} finally {
+    $fresh->prepare('SET SESSION time_zone = ?')->execute([$databaseTimezone]);
+    date_default_timezone_set($phpTimezone);
+}
+
 $secret = random_bytes(20);
 $fresh->prepare('INSERT INTO core_user_factors(user_id,secret,last_step) VALUES (1,?,0)')->execute([$secret]);
 expect(!attemptClientLogin($fresh,'person','Test-new-passphrase1!')['success'],'Second factor was not enforced');

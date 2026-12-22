@@ -121,7 +121,7 @@ function sendKavenegarSms(
     }
 
     $cleanMessage = trim($message);
-    if (empty($cleanMessage)) {
+    if ($cleanMessage === '') {
         return [
             'success' => false,
             'message' => 'متن پیامک نمی‌تواند خالی باشد.'
@@ -263,10 +263,10 @@ function sendKavenegarLookup(
         'template' => $cleanTemplate
     ];
 
-    if (!empty($token2)) {
+    if ($token2 !== null && trim($token2) !== '') {
         $postData['token2'] = str_replace(' ', '_', trim($token2));
     }
-    if (!empty($token3)) {
+    if ($token3 !== null && trim($token3) !== '') {
         $postData['token3'] = str_replace(' ', '_', trim($token3));
     }
 

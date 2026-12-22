@@ -21,7 +21,7 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
 $isJson = $redirectUri === '' && (
-    str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') ||
+    apiContentType() === 'application/json' ||
     (!empty($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false) ||
     (!empty($_POST['format']) && $_POST['format'] === 'json') ||
     (!empty($_GET['format']) && $_GET['format'] === 'json')
@@ -29,16 +29,12 @@ $isJson = $redirectUri === '' && (
 
 // اگر درخواست خام JSON است، هسته ثبت‌نام را مستقیماً انجام می‌دهد حتی اگر ماژول auth_ui غیرفعال باشد
 if ($isJson) {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $json = json_decode(file_get_contents('php://input'), true);
-        $res = attemptClientRegister($pdo, array_replace($_POST, is_array($json) ? $json : []));
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($res, JSON_UNESCAPED_UNICODE);
-        exit;
-    }
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['success' => false, 'message' => 'متد ارسالی نامعتبر است.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
+        apiError(405, 'متد ارسالی نامعتبر است.');
+    }
+    apiResponse(200, attemptClientRegister($pdo, apiRequestBody()));
 }
 
 // بررسی وضعیت فعال بودن ماژول auth_ui برای نمایش پوسته گرافیکی

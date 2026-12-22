@@ -5,23 +5,32 @@ require_once __DIR__.'/../includes/client_auth.php';
 require_once __DIR__.'/../includes/webauthn/WebAuthn.php';
 header('Cache-Control: no-store');
 header('Content-Type: application/json');
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !verifyCsrfToken($_POST['csrf_token'] ?? null)) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    apiError(405, 'POST required');
+}
+if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
     apiError(403,'فرم منقضی شده است.');
 }
-$pdo = getDBConnection();
 $rp = 'core.venuxserver.com';
 $mode = $_POST['mode'] ?? '';
-if (!in_array($mode,['create','get','remove'],true)
-    || !reserveCoreAttempt($pdo,'passkey',getClientDetailedMetadata()['ip'],30,600)) {
-    apiError(429,'درخواست مجاز نیست.');
+if (!in_array($mode,['create','get','remove'],true)) {
+    apiError(400,'عملیات کلید عبور نامعتبر است.');
 }
 function credentialBytes(string $field): string
 {
-    $bytes = base64_decode($_POST[$field] ?? '',true);
+    $value = $_POST[$field] ?? null;
+    if (!is_string($value)) throw new DomainException();
+    $bytes = base64_decode($value,true);
     if (!$bytes || strlen($bytes)>32768) throw new DomainException();
     return $bytes;
 }
 try {
+    $pdo = getDBConnection();
+    if (!reserveCoreAttempt($pdo,'passkey',coreClientIp(),30,600)) {
+        header('Retry-After: 600');
+        apiError(429,'درخواست مجاز نیست.');
+    }
     $auth = new lbuchs\WebAuthn\WebAuthn('Venux',$rp,['none'],true);
     $browser = coreBrowserSessionHash();
     $user = $mode==='get' ? null : (resumeCoreBrowserSession($pdo,'','','')['user'] ?? null);
@@ -42,6 +51,7 @@ try {
         $data = credentialBytes('clientDataJSON');
         $info = json_decode($data,true);
         if (($flow['expires'] ?? 0)<time() || $flow['mode']!==$mode || $flow['browser']!==$browser
+            || !is_string($info['challenge'] ?? null)
             || ($info['origin'] ?? '')!=='https://'.$rp || !empty($info['crossOrigin'])) {
             throw new DomainException();
         }
@@ -62,7 +72,8 @@ try {
     if ($user) {
         $active = $pdo->prepare('SELECT 1 FROM user_browser_sessions WHERE user_id=? AND session_hash=? AND expires_at>NOW() FOR UPDATE');
         $active->execute([$id,$browser]);
-        if (!$active->fetchColumn() || !password_verify($_POST['password'] ?? '',$hash)) throw new DomainException();
+        $password = $_POST['password'] ?? null;
+        if (!$active->fetchColumn() || !is_string($password) || !password_verify($password,$hash)) throw new DomainException();
     } else {
         $lookup = $pdo->prepare('SELECT * FROM sso_passkeys WHERE credential_hash=? AND user_id=? FOR UPDATE');
         $lookup->execute([$digest,$id]);
@@ -93,6 +104,9 @@ try {
     apiResponse(200,['success'=>true]);
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
-    if ($e instanceof PDOException) coreIncident($pdo,'passkey',$e);
+    if (!$e instanceof DomainException && !$e instanceof lbuchs\WebAuthn\WebAuthnException) {
+        coreIncident($pdo,'passkey',$e);
+        apiError(503,'سرویس کلید عبور موقتاً در دسترس نیست.');
+    }
     apiError(401,'تأیید کلید عبور انجام نشد. اطلاعات حساب و کلید را بررسی کنید.');
 }

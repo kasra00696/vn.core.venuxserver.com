@@ -38,7 +38,7 @@ function createInvoice(PDO $pdo, array $client, array $data): array
         || $key === '' || strlen($key) > 128 || strlen($callback) > 2048) {
         apiError(400, 'مبلغ ریالی، نوع پرداخت، توضیحات یا شناسه تکرار فاکتور نامعتبر است.');
     }
-    if ($kind === 'wallet_topup' && (!$userId || !in_array('wallet.topup', $client['permissions'], true))) {
+    if ($kind === 'wallet_topup' && (!$userId || !in_array('wallet.topup', $client['permissions'] ?? [], true))) {
         apiError(403, 'شارژ کیف پول به مجوز سرویس و حساب فعال نیاز دارد.');
     }
     $internal = defined('CORE_SYSTEM_CLIENT') && $client['id'] === 'system.admin' && $callback === '';
@@ -87,13 +87,12 @@ function listUserInvoices(PDO $pdo, array $data): array
     return ['success' => true, 'user_id' => $userId, 'invoices' => $invoices, 'next_before_id' => $next];
 }
 
-$pdo = getDBConnection();
-$body = json_decode(file_get_contents('php://input'), true);
-$input = array_replace($_POST, is_array($body) ? $body : []);
+$input = defined('CORE_SYSTEM_CLIENT') ? $payload : apiRequestBody();
 $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 
 try {
+    $pdo = getDBConnection();
     if ($action === 'create') {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Allow: POST');
@@ -156,7 +155,8 @@ try {
         $number = $matches[0];
     }
     $invoice = findInvoice($pdo, $number, $authority);
-    if (!$invoice || !(($client && $invoice['client_id'] === $client['id'])
+    if (!$invoice || ($authority !== '' && $invoice['authority'] !== $authority)
+        || !(($client && $invoice['client_id'] === $client['id'])
         || ($userId !== null && (string)$userId === (string)$invoice['user_id']))) {
         apiError(404, 'فاکتور یافت نشد.');
     }

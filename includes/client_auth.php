@@ -112,7 +112,9 @@ function generateUserCoreToken(PDO $pdo, int $userId, int $daysValid = 30, ?arra
 {
     $token = bin2hex(random_bytes(32)); // ۶۴ کاراکتر هگزادسیمال امن
     $daysValid = $client['lifetime_days'] ?? $daysValid;
-    $expiresAt = date('Y-m-d H:i:s', time() + ($daysValid * 86400));
+    $expiry = $pdo->prepare('SELECT DATE_ADD(NOW(), INTERVAL ? DAY)');
+    $expiry->execute([$daysValid]);
+    $expiresAt = $expiry->fetchColumn();
     $meta = getClientDetailedMetadata();
 
     $stmt = $pdo->prepare("
@@ -254,10 +256,10 @@ function attemptClientLogin(PDO $pdo, string $identifier, string $password, bool
         $pdo->beginTransaction();
     }
     try {
-        $account = $pdo->prepare("SELECT password_hash FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
+        $account = $pdo->prepare("SELECT * FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
         $account->execute([$userId]);
-        $currentHash = $account->fetchColumn();
-        if ($currentHash === false || !hash_equals($hash, $currentHash)) {
+        $user = $account->fetch();
+        if (!$user || !hash_equals($hash, $user['password_hash'])) {
             return $failure;
         }
         $factor = coreUserFactor($pdo,$userId);

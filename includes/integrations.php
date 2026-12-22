@@ -93,7 +93,7 @@ function integrationRedirect(string $url, array $params): void
     exit;
 }
 
-function apiResponse(int $status, array $body): void
+function apiResponse(int $status, array $body): never
 {
     if (!headers_sent()) header('X-Request-ID: '.coreRequestId());
     http_response_code($status);
@@ -101,9 +101,32 @@ function apiResponse(int $status, array $body): void
     exit;
 }
 
-function apiError(int $status, string $message): void
+function apiError(int $status, string $message): never
 {
     apiResponse($status, ['success' => false, 'message' => $message]);
+}
+
+function apiContentType(): string
+{
+    return strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
+}
+
+function apiRequestBody(): array
+{
+    $contentType = apiContentType();
+    if (in_array($contentType, ['application/x-www-form-urlencoded', 'multipart/form-data'], true)) {
+        return $_POST;
+    }
+
+    $raw = ltrim((string)file_get_contents('php://input'), " \t\r\n");
+    if ($contentType !== 'application/json' && !str_starts_with($raw, '{') && !str_starts_with($raw, '[')) {
+        return $_POST;
+    }
+    $body = json_decode($raw, true, 32);
+    if (!str_starts_with($raw, '{') || !is_array($body)) {
+        apiError(400, 'Invalid JSON object');
+    }
+    return $body;
 }
 
 function apiPositiveInteger(mixed $value, string $field, int $max = PHP_INT_MAX): int

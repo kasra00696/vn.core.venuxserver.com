@@ -32,13 +32,13 @@ if ($query === '' || mb_strlen($query) > 191) {
 }
 
 $pdo = getDBConnection();
-$like = "%{$query}%";
+$like = '%' . strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
 
 $sql = $smsSearch ? "
     SELECT u.id, u.username, u.display_name, u.phone
     FROM users u
     WHERE u.phone IS NOT NULL AND u.phone <> ''
-      AND (u.username LIKE ? OR u.phone LIKE ? OR u.display_name LIKE ?)
+      AND (u.username LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!' OR u.display_name LIKE ? ESCAPE '!')
     ORDER BY u.id DESC
     LIMIT 12
 " : "
@@ -46,7 +46,8 @@ $sql = $smsSearch ? "
            CAST(COALESCE(w.balance_irr, 0) AS CHAR) AS exact_balance_irr
     FROM users u
     LEFT JOIN wallets w ON u.id = w.user_id
-    WHERE u.username LIKE ? OR u.phone LIKE ? OR u.email LIKE ? OR u.display_name LIKE ?
+    WHERE u.username LIKE ? ESCAPE '!' OR u.phone LIKE ? ESCAPE '!'
+       OR u.email LIKE ? ESCAPE '!' OR u.display_name LIKE ? ESCAPE '!'
     ORDER BY u.id DESC
     LIMIT 12
 ";

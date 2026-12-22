@@ -14,7 +14,9 @@ CoreExternalTransport::useTestAdapters(
             if ($payload['receptor']==='09121112233' && $payload['template']==='fixtureverify'
                 && preg_match('/^[0-9]{6}$/D',$payload['token'])) {
                 file_put_contents(getenv('WEB_SMS_CAPTURE'),$payload['token']);
-            } elseif ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']) {
+            } elseif ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']
+                && $payload !== ['receptor' => '09123456789', 'token' => '654321', 'template' => 'fixtureverify',
+                    'token2' => '0', 'token3' => '0']) {
                 throw new RuntimeException('Unexpected verification SMS parameters');
             }
             return ['{"return":{"status":200},"entries":[{"messageid":12346}]}', '', 200];

@@ -19,12 +19,18 @@ $currentAdmin = getCurrentAdmin();
 // پردازش دریافت مستندات از طریق AJAX
 if (isset($_GET['ajax_doc'])) {
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
     if (ob_get_length()) ob_clean();
 
-    $modId = trim($_GET['mod'] ?? '');
-    $type  = trim($_GET['type'] ?? 'usage');
-    
-    $doc = VenuxModuleManager::getModuleDoc($modId, $type);
+    $modId = $_GET['mod'] ?? '';
+    $type = $_GET['type'] ?? 'usage';
+    if (!is_string($modId) || !is_string($type)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'درخواست مستندات نامعتبر است.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $doc = VenuxModuleManager::getModuleDoc(trim($modId), trim($type));
     
     if ($doc !== null) {
         echo json_encode(['success' => true, 'content' => $doc], JSON_UNESCAPED_UNICODE);

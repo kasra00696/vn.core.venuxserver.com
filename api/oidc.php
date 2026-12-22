@@ -17,8 +17,9 @@ function oidcError(string $error, int $status=400): never
 function oidcKey(): array
 {
     $file = getenv('VENUX_OIDC_KEY_FILE');
-    if (!$file || !is_readable($file)) oidcError('temporarily_unavailable',503);
-    $key = openssl_pkey_get_private(file_get_contents($file));
+    $pem = $file ? @file_get_contents($file) : false;
+    if ($pem === false) oidcError('temporarily_unavailable',503);
+    $key = openssl_pkey_get_private($pem);
     $details = $key ? openssl_pkey_get_details($key) : [];
     if (!isset($details['rsa']) || $details['bits']<2048) oidcError('temporarily_unavailable',503);
     return [$key,[
@@ -28,17 +29,46 @@ function oidcKey(): array
 }
 
 $action = $_GET['action'] ?? 'discovery';
+$methods = match ($action) {
+    'discovery', 'jwks' => ['GET', 'HEAD'],
+    'authorize' => ['GET'],
+    'userinfo' => ['GET', 'POST'],
+    'token', 'introspect', 'revoke' => ['POST'],
+    default => [],
+};
+if (!$methods) oidcError('invalid_request');
+if (!in_array($_SERVER['REQUEST_METHOD'], $methods, true)) {
+    header('Allow: ' . implode(', ', $methods));
+    oidcError('invalid_request',405);
+}
+
 if ($action==='discovery') {
-    readfile(__DIR__.'/../.well-known/openid-configuration');
+    $metadata = @file_get_contents(__DIR__.'/../.well-known/openid-configuration');
+    if ($metadata === false) oidcError('temporarily_unavailable',503);
+    echo $metadata;
     exit;
 }
 if ($action==='jwks') apiResponse(200,['keys'=>[oidcKey()[1]]]);
 $pdo = getDBConnection();
+set_exception_handler(static function (Throwable $e) use ($pdo): never {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    coreIncident($pdo,'oidc.api',$e);
+    oidcError('temporarily_unavailable',503);
+});
 if ($action==='authorize') {
     oidcKey();
-    [$redirect,$state,$id,$challenge] = ssoBrowserRequest();
-    $client = integrationClients()[$id] ?? [];
-    if (empty($client['managed']) || $id!==($_GET['client_id'] ?? null)) oidcError('invalid_client');
+    $id = $_GET['client_id'] ?? '';
+    $client = is_string($id) ? integrationClients()[$id] ?? null : null;
+    if (empty($client['managed']) || !$client['enabled']) oidcError('invalid_client');
+    $redirect = $_GET['redirect_uri'] ?? $_GET['return_to'] ?? '';
+    if (!is_string($redirect) || ssoClientId($redirect) !== $id) {
+        oidcError('invalid_request');
+    }
+    $state = $_GET['state'] ?? '';
+    $challenge = $_GET['code_challenge'] ?? '';
+    if (!is_string($state) || !preg_match('/^[A-Za-z0-9._~-]{16,256}$/D',$state)) {
+        oidcError('invalid_request');
+    }
     $nonce = $_GET['nonce'] ?? '';
     $scopes = is_string($_GET['scope'] ?? null) ? array_unique(explode(' ',$_GET['scope'])) : [];
     $allowed = array_intersect(['email','phone'],explode(',',$client['scopes']));
@@ -46,7 +76,9 @@ if ($action==='authorize') {
         integrationRedirect($redirect,compact('state')+['error'=>'invalid_scope']);
     }
     if (($_GET['response_type'] ?? '')!=='code' || ($_GET['code_challenge_method'] ?? '')!=='S256'
+        || !is_string($challenge) || !preg_match('/^[A-Za-z0-9_-]{43}$/D',$challenge)
         || ($_GET['prompt'] ?? 'none')!=='none' || !is_string($nonce) || strlen($nonce)>256
+        || !mb_check_encoding($nonce,'UTF-8')
         || isset($_GET['max_age']) || isset($_GET['request']) || isset($_GET['request_uri'])) {
         integrationRedirect($redirect,compact('state')+['error'=>'invalid_request']);
     }
@@ -55,7 +87,6 @@ if ($action==='authorize') {
     ]);
     integrationRedirect($redirect,compact('state')+($result?['code'=>$result['code']]:['error'=>'login_required']));
 }
-if ($action!=='userinfo' && $_SERVER['REQUEST_METHOD']!=='POST') oidcError('invalid_request',405);
 if ($action!=='userinfo') {
     $id = $_POST['client_id'] ?? '';
     $client = is_string($id) ? integrationClients()[$id] ?? null : null;
@@ -93,9 +124,12 @@ if ($action==='token') {
     if (!$token) oidcError('invalid_grant');
     apiResponse(200,$token);
 }
-if (!in_array($action,['userinfo','introspect','revoke'],true)) oidcError('invalid_request');
 $token = $action==='userinfo' ? coreBearerToken() : ($_POST['token'] ?? '');
-if (!is_string($token)) oidcError('invalid_request');
+if ($action === 'userinfo' && $token === '') {
+    header('WWW-Authenticate: Bearer');
+    oidcError('invalid_token',401);
+}
+if (!is_string($token) || $token === '') oidcError('invalid_request');
 $lookup = $pdo->prepare("SELECT a.client_id,a.scopes,c.scopes allowed,u.uuid,u.display_name,u.username,u.email,u.phone,
     UNIX_TIMESTAMP(t.expires_at) exp FROM user_tokens t JOIN sso_access a ON a.token_id=t.id
     JOIN sso_services c ON c.client_id=a.client_id JOIN users u ON u.id=t.user_id
@@ -103,7 +137,10 @@ $lookup = $pdo->prepare("SELECT a.client_id,a.scopes,c.scopes allowed,u.uuid,u.d
 $lookup->execute([coreTokenDigest($token)]);
 $row = $lookup->fetch();
 if ($action==='userinfo') {
-    if (!$row) oidcError('invalid_token',401);
+    if (!$row) {
+        header('WWW-Authenticate: Bearer error="invalid_token"');
+        oidcError('invalid_token',401);
+    }
     $claims = ['sub'=>$row['uuid']];
     $requested = explode(',',$row['scopes']);
     if (in_array('profile',$requested,true)) {

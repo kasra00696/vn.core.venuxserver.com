@@ -9,10 +9,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
     apiError(405, 'POST required');
 }
-if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+if (apiContentType() !== 'application/json') {
     apiError(415, 'JSON required');
 }
-$payload = json_decode(file_get_contents('php://input'), true, 32);
+$payload = apiRequestBody();
 $resource = $_GET['resource'] ?? null;
 $action = $payload['action'] ?? null;
 if (count($_GET) !== 1 || !is_string($resource) || !in_array($action, SYSTEM_ACTIONS[$resource] ?? [], true)) {
