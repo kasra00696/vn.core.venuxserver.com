@@ -23,7 +23,8 @@ function queueSsoEvent(PDO $pdo, int $user, string $event, ?string $client = nul
 
 function ssoServices(PDO $pdo, array $clients): array
 {
-    foreach ($pdo->query('SELECT * FROM sso_services') as $row) {
+    foreach ($pdo->query('SELECT s.*, (m.client_id IS NOT NULL) AS sms_login
+        FROM sso_services s LEFT JOIN sso_sms_clients m ON m.client_id=s.client_id') as $row) {
         $id = $row['client_id'];
         if (isset($clients[$id])) {
             // A file-based service may also carry financial permissions. Keep its credentials authoritative.

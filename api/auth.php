@@ -55,6 +55,30 @@ function finishIdentityRequest(PDO $pdo, array $res, ?array $handoff, ?array $se
 }
 
 switch ($action) {
+    case 'sms_request':
+    case 'sms_verify':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405,'POST required');
+        $service = integrationClient('sso.browser_session');
+        if (empty($service['sms_login'])) apiError(403,'ورود پیامکی برای این سرویس فعال نیست.');
+        require_once __DIR__.'/../includes/sso_email.php';
+        if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')
+            || getSystemSetting($pdo,'kavenegar_status','1') !== '1'
+            || trim(getSystemSetting($pdo,'kavenegar_api_key','')) === ''
+            || trim(getSystemSetting($pdo,'kavenegar_otp_template','verify')) === '') {
+            apiError(503,'ورود پیامکی موقتاً در دسترس نیست.');
+        }
+        if ($action === 'sms_request') {
+            $phone = is_string($input['phone'] ?? null) ? corePhone($input['phone']) : '';
+            if (!preg_match('/^09[0-9]{9}$/D',$phone)) apiError(400,'شمارهٔ موبایل معتبر وارد کنید.');
+            $request = requestSsoSms($pdo,$service,$phone);
+            apiResponse(200,['success'=>true,'request_id'=>$request,'expires_in'=>180,'retry_after'=>60]);
+        }
+        $handoff = ssoHandoffRequest($input);
+        if (!is_string($input['request_id'] ?? null) || !is_string($input['code'] ?? null)) {
+            apiError(400,'شناسه و کد پیامک الزامی است.');
+        }
+        $res = verifySsoChallenge($pdo,$service,$input['request_id'],coreAsciiDigits(trim($input['code'])),$input['otp'] ?? null,true);
+        finishIdentityRequest($pdo,$res,$handoff,$service,'login');
     case 'email_request':
     case 'email_verify':
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') apiError(405,'POST required');

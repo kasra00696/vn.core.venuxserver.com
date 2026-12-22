@@ -1,0 +1,102 @@
+.sso {
+    --edge: 1px solid var(--border-subtle);
+    --ink: var(--text-secondary);
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 20px;
+    max-width: 1440px;
+    margin-inline: auto;
+    font-size: 13px;
+    line-height: 1.9;
+    font-variant-numeric: tabular-nums;
+}
+.sso :is(section,.line,.cols,label,form,details) {min-width:0}
+.sso section {border:var(--edge);background:var(--bg-card);border-radius:18px;padding:22px}
+.sso :is(h1,h2,summary) {font-weight:800}
+.sso h1 {font-size:23px}
+.sso h2 {font-size:16px}
+.sso a {color:var(--accent-vivid);font-weight:650}
+.sso a:hover {text-decoration:underline;text-underline-offset:5px}
+.sso nav,.sso .range,.sso .toolbar,.sso .line,.sso .filters,.sso .legend {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sso .toolbar {justify-content:space-between}
+.sso nav {border-bottom:var(--edge);gap:22px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.sso nav a {padding:10px 0;white-space:nowrap;color:var(--ink);border-bottom:3px solid transparent;text-decoration:none}
+.sso nav a[aria-current],.sso nav a:hover {color:var(--accent-vivid);border-color:currentColor}
+.sso .range {background:var(--bg-surface);border:var(--edge);padding:3px;border-radius:12px;gap:2px}
+.sso .range a {color:var(--ink);padding:3px 12px;border-radius:9px}
+.sso .range a[aria-current] {background:var(--accent-vivid-soft);color:var(--accent-vivid)}
+.sso .metrics {display:grid;grid-template-columns:repeat(5,1fr);padding:20px 0;gap:12px 0}
+.sso .metrics div {padding-inline:20px;border-inline-start:var(--edge)}
+.sso .metrics div:first-child {border:0}
+.sso :is(span,small,p,th,label) {color:var(--ink)}
+.sso strong {display:block;font-size:clamp(20px,2vw,30px);line-height:1.5;margin-top:8px}
+.sso .metrics div:first-child strong {color:var(--accent-vivid)}
+.sso .overview-grid {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(275px,1fr);gap:18px}
+.sso .overview-grid section:last-child {max-height:326px;overflow:auto}
+.sso .legend {margin-block:14px}
+.sso .legend span::before {content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:#0d9488;margin-left:6px}
+.sso .legend span+span::before {background:#f59e0b}
+.sso .plot {height:175px;display:flex;justify-content:space-around;gap:4px;margin:12px 8px 26px;background:repeating-linear-gradient(to top,var(--border-subtle) 0 1px,transparent 1px 25%)}
+.sso .column {height:100%;flex:1;position:relative;display:flex;align-items:end;justify-content:center}
+.sso .bar {width:75%;max-width:48px;display:flex;align-items:end;border-radius:5px 5px 0 0;overflow:hidden;background:#f59e0b}
+.sso .bar i {width:100%;background:#0d9488}
+.sso .column:hover {background:var(--accent-vivid-soft)}
+.sso .column small {position:absolute;top:104%;white-space:nowrap;font-size:10px}
+.sso .service-row {display:grid;grid-template-columns:1.6fr .7fr 1fr 1fr auto;align-items:center;gap:12px;border-top:var(--edge);margin-top:16px;padding-top:16px}
+.sso .service-row small {display:block;text-align:right;overflow-wrap:anywhere}
+.sso .service-row .actions {display:flex;gap:16px}
+.sso .state {display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.sso .state::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.sso .good {color:#0d9488}
+.sso .bad {color:#e06b43}
+.sso .empty {text-align:center;padding:46px 8px}
+.sso .line {border-top:var(--edge);margin-top:12px;padding-top:12px}
+.sso .line b:last-child {margin-inline-start:auto}
+.sso .line a:first-of-type {margin-inline-start:auto}
+.sso :is(bdi,pre,p,summary) {overflow-wrap:anywhere;white-space:pre-wrap}
+.sso summary {cursor:pointer;color:var(--ink);padding-block:7px}
+.sso :is(button,.primary) {display:inline-flex;justify-content:center;align-items:center;min-height:40px;padding:7px 17px;color:white;background:#1d4ed8;border-radius:11px;font-weight:700;cursor:pointer}
+.sso :is(button,.primary):hover {background:#1e40af;text-decoration:none}
+.sso :is(input:not([type=checkbox]),textarea,select) {display:block;width:100%;border:var(--edge);border-radius:10px;padding:8px 10px;background:var(--bg-surface);color:var(--text-primary);margin-top:4px}
+.sso input[type=checkbox] {accent-color:var(--accent-vivid);width:16px;height:16px;vertical-align:middle}
+.sso :focus-visible {outline:2px solid var(--accent-vivid);outline-offset:3px}
+.sso form {margin-block:16px}
+.sso .cols {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end;gap:14px}
+.sso #sso-form {display:grid;gap:16px}
+.sso #sso-form .line {gap:12px 22px}
+.sso #sso-form button {justify-self:start}
+.sso .filters {align-items:end}
+.sso .filters label {flex:1 1 155px}
+.sso .filters a {padding:7px}
+.sso .sheet {overflow:auto}
+.sso table {width:100%;text-align:right;font-size:12px}
+.sso :is(th,td) {padding:13px 10px;border-bottom:var(--edge);white-space:nowrap}
+.sso th {background:var(--bg-surface)}
+.sso tbody tr:hover {background:var(--accent-vivid-soft)}
+.sso td bdi {white-space:nowrap}
+.sso .pager {padding-top:16px}
+.sso [role=alert] {border-color:#e87962}
+@media (max-width:1050px) {
+    .sso .overview-grid {grid-template-columns:minmax(0,1fr)}
+    .sso .metrics {grid-template-columns:repeat(3,1fr)}
+}
+@media (max-width:720px) {
+    .sso {gap:14px;font-size:12px}
+    .sso h1 {font-size:18px}
+    .sso nav {display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center;border:0}
+    .sso nav a {white-space:normal;border:0;border-radius:8px;background:var(--bg-card);padding:8px 2px}
+    .sso nav a[aria-current] {background:var(--accent-vivid-soft)}
+    .sso .service-row {grid-template-columns:1fr 1fr}
+    .sso .service-row .actions {grid-column:1/-1}
+    .sso section {padding:14px}
+    .sso .metrics {grid-template-columns:repeat(2,1fr)}
+    .sso .metrics div {padding-inline:12px}
+    .sso .metrics div:nth-child(odd) {border:0}
+    .sso :is(table,tbody,tr) {display:block}
+    .sso thead {display:none}
+    .sso tr {padding:12px 0;border-top:var(--edge)}
+    .sso td {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 0;border:0}
+    .sso td::before {content:attr(data-label);color:var(--ink)}
+    .sso td bdi {white-space:normal}
+    .sso .column small {font-size:9px}
+}

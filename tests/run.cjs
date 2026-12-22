@@ -18,6 +18,7 @@ const env = {
     DB_NAME: 'venux_test_core_' + suffix,
     VENUX_TEST_UPGRADE_DB: 'venux_test_legacy_' + suffix,
     VENUX_TEST_WEB_DB: 'venux_test_web_' + suffix,
+    WEB_SMS_CAPTURE: join(tmpdir(), 'venux-suite-sms-'+suffix),
     WEB_TEST_PASSWORD: randomBytes(18).toString('hex'),
     WEB_TEST_SERVICE_KEY: randomBytes(32).toString('hex'),
     VENUX_TRUSTED_PROXIES: '',
@@ -124,7 +125,7 @@ async function main() {
         // Simulate retrying the additive release after a partially recorded migration.
         run(php, [...phpArgs, '-r', `
             require 'config/database.php';
-            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version='20261224_sso.sql'");
+            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql')");
         `]);
         run(php, [...phpArgs, 'scripts/migrate.php', 'deploy-sso']);
 
@@ -177,6 +178,7 @@ async function main() {
         try {
             if (databasesCreated) testDatabases('drop');
         } finally {
+            rmSync(env.WEB_SMS_CAPTURE, {force:true});
             rmSync(scratch, { recursive: true, force: true });
         }
     }

@@ -11,7 +11,10 @@ CoreExternalTransport::useTestAdapters(
         $path = parse_url($url, PHP_URL_PATH);
         if (str_ends_with($path, '/verify/lookup.json')) {
             parse_str($options[CURLOPT_POSTFIELDS] ?? '', $payload);
-            if ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']) {
+            if ($payload['receptor']==='09121112233' && $payload['template']==='fixtureverify'
+                && preg_match('/^[0-9]{6}$/D',$payload['token'])) {
+                file_put_contents(getenv('WEB_SMS_CAPTURE'),$payload['token']);
+            } elseif ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']) {
                 throw new RuntimeException('Unexpected verification SMS parameters');
             }
             return ['{"return":{"status":200},"entries":[{"messageid":12346}]}', '', 200];

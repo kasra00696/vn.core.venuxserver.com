@@ -194,4 +194,5 @@ require __DIR__ . '/contracts.php';
 require __DIR__ . '/wallet.php';
 require __DIR__ . '/operations.php';
 require __DIR__ . '/reports.php';
+require __DIR__ . '/sso_reports.php';
 echo "Schema, login, TOTP, PKCE, recovery, adjustments, wallet transfers, settlement, reconciliation, queue and SMS passed.\n";

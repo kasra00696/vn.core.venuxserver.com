@@ -59,6 +59,7 @@ try {
         $pdo->exec('DELETE FROM core_recovery_challenges WHERE expires_at <= NOW() LIMIT 10000');
         $pdo->exec('DELETE FROM control_sms_requests WHERE created_at < DATE_SUB(NOW(), INTERVAL 2 DAY) LIMIT 10000');
 
+        $pdo->exec('DELETE FROM sso_sms_login WHERE expires_at<=NOW() LIMIT 1000');
         $pdo->exec('DELETE FROM sso_email_login WHERE expires_at<=NOW() LIMIT 1000');
         $pdo->exec("DELETE FROM user_tokens WHERE expires_at<=NOW() LIMIT 1000");
         $pdo->exec("DELETE FROM user_browser_sessions WHERE expires_at<=NOW() LIMIT 1000");

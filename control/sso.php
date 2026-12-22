@@ -82,94 +82,138 @@ function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
         exit;
     }
 }
-$clients = integrationClients();
-$edit = is_string($_GET['edit'] ?? null) ? $_GET['edit'] : '';
+$tabs = ['overview'=>'نمای کلی','clients'=>'سرویس‌ها','sessions'=>'نشست‌ها','events'=>'رویدادها','hooks'=>'وب‌هوک‌ها','tools'=>'ابزارها و مستندات'];
+$param = static fn(string $key) => is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+$tab = $param('tab');
+if (!isset($tabs[$tab])) $tab = 'overview';
+if (isset($_GET['new']) || isset($_GET['edit']) || isset($_POST['client_id'])) $tab = 'clients';
+if (isset($_POST['digest'])) $tab = 'tools';
+if (isset($_GET['trace'])) $tab = 'events';
+$clients = array_filter(integrationClients(),static fn($item)=>!empty($item['sso_callbacks']));
+$edit = $param('edit');
 $row = !empty($clients[$edit]['managed']) ? $clients[$edit] : [];
-$trace = is_string($_GET['trace'] ?? null) ? trim($_GET['trace']) : '';
-$events = $pdo->prepare("SELECT * FROM sso_events WHERE ?='' OR request_id=? OR client_id=? ORDER BY id DESC LIMIT 100");
-$events->execute([$trace,$trace,$trace]);
-$counts = $pdo->query("SELECT a.client_id,COUNT(*) total FROM sso_access a JOIN user_tokens t ON t.id=a.token_id
-    WHERE t.expires_at>NOW() GROUP BY a.client_id")->fetchAll(PDO::FETCH_KEY_PAIR);
-$stats = $pdo->query("SELECT COUNT(*) total,SUM(outcome='ok') successes,SUM(outcome='failed' OR outcome='invalid_code') failures,
-    SUM(event='logout') logouts FROM sso_events WHERE created_at>NOW()-INTERVAL 1 DAY")->fetch();
-$period = (int)($_GET['days'] ?? 7);
+$period = (int)$param('days');
 if (!in_array($period,[1,7,30],true)) $period = 7;
 $offset = $period - 1;
-$devices = $pdo->query("SELECT os,browser,device_type,COUNT(*) total FROM user_browser_sessions
-    WHERE expires_at>NOW() GROUP BY os,browser,device_type ORDER BY total DESC LIMIT 12");
-$online = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM user_browser_sessions
-    WHERE expires_at>NOW() AND last_used_at>NOW()-INTERVAL 5 MINUTE")->fetchColumn();
-$services = $pdo->query("SELECT client_id,MAX(created_at) seen,COUNT(*) total,SUM(outcome='ok') successes
-    FROM sso_events WHERE event IN ('exchange','login') AND created_at>=CURDATE()-INTERVAL $offset DAY
-    GROUP BY client_id")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
-$days = $pdo->query("SELECT DATE(created_at) day,COUNT(*) total,SUM(outcome='ok') successes FROM sso_events
-    WHERE event IN ('exchange','login') AND created_at>=CURDATE()-INTERVAL $offset DAY GROUP BY day ORDER BY day")->fetchAll();
+$showServices = $tab==='overview' || ($tab==='clients' && !$row && !isset($_GET['new']));
+if ($showServices) {
+    $counts = $pdo->query("SELECT a.client_id,COUNT(*) total FROM sso_access a JOIN user_tokens t ON t.id=a.token_id
+        WHERE t.expires_at>NOW() GROUP BY a.client_id")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $summary = $pdo->query("SELECT DATE(created_at) day,client_id,COUNT(*) total,SUM(outcome='ok') successes,
+        SUM(outcome IN ('failed','invalid_code','limited')) failures,MAX(created_at) seen FROM sso_events
+        WHERE created_at>=CURDATE()-INTERVAL $offset DAY AND event IN ('exchange','login')
+        GROUP BY DATE(created_at),client_id");
+    $days = $services = [];
+    $total = $success = $failures = 0;
+    foreach ($summary as $point) {
+        $day = $point['day'];
+        $key = $point['client_id'];
+        $days[$day] ??= ['total'=>0,'successes'=>0];
+        $services[$key] ??= ['total'=>0,'successes'=>0,'seen'=>''];
+        foreach (['total','successes'] as $metric) {
+            $days[$day][$metric] += $point[$metric];
+            $services[$key][$metric] += $point[$metric];
+        }
+        $services[$key]['seen'] = max($services[$key]['seen'],$point['seen']);
+        $total += $point['total'];
+        $success += $point['successes'];
+        $failures += $point['failures'];
+    }
+}
+if ($tab === 'overview') {
+    $today = new DateTimeImmutable($pdo->query('SELECT CURDATE()')->fetchColumn());
+    $online = $pdo->query("SELECT COUNT(DISTINCT user_id) FROM user_browser_sessions
+        WHERE expires_at>NOW() AND last_used_at>NOW()-INTERVAL 5 MINUTE")->fetchColumn();
+    $devices = $pdo->query("SELECT os,browser,device_type,COUNT(*) total FROM user_browser_sessions
+        WHERE expires_at>NOW() GROUP BY os,browser,device_type ORDER BY total DESC LIMIT 12");
+    $logouts = $pdo->query("SELECT COUNT(*) FROM sso_events WHERE event='logout'
+        AND created_at>=CURDATE()-INTERVAL $offset DAY")->fetchColumn();
+    $peak = max([1,...array_column($days,'total')]);
+}
 require __DIR__.'/layout_header.php';
 ?>
-<style>
-.sso {display:grid;min-width:0;gap:16px;font-size:14px;grid-template-columns:minmax(0,1fr)}
-.sso section,.sso article {background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:18px;padding:18px;min-width:0}
-.sso h2,.sso h1 {font-weight:800;font-size:17px;margin-bottom:12px}
-.sso .cols {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
-.sso input:not([type=checkbox]),.sso textarea,.sso select {width:100%;border:1px solid var(--border-subtle);border-radius:10px;padding:9px;background:var(--bg-surface);color:inherit;min-width:0}
-.sso button,.sso a {display:inline-block;padding:8px 14px;border-radius:10px;background:#1d4ed8;color:white}
-.sso .line {display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-subtle);overflow-wrap:anywhere}
-.sso bdi,.sso pre {white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-.sso strong {display:block;font-size:24px}
-.sso form,.sso details {margin-top:12px}
-.sso summary {cursor:pointer;font-weight:bold}
-.sso progress {accent-color:#059669;max-width:100%}
-</style>
+<link rel="stylesheet" href="../assets/css/sso.css">
 <div class="sso">
-<h1>مدیریت ورود یکپارچه</h1>
-<div class="line"><a href="?download=guide">دریافت راهنمای اتصال با API</a>
-<a href="?download=php">دریافت نمونهٔ PHP</a></div>
+<header class="toolbar">
+<h1>ورود یکپارچه</h1>
+<a class="primary" href="?new=1#service">＋ افزودن سرویس</a>
+</header>
+<nav aria-label="مدیریت ورود یکپارچه">
+<?php foreach ($tabs as $slug=>$label): ?>
+<a href="?tab=<?= $slug ?>" <?= $slug===$tab?'aria-current="page"':'' ?>><?= $label ?></a>
+<?php endforeach ?>
+</nav>
 <?php if ($error): ?><section role="alert"><?= $esc($error) ?></section><?php endif ?>
 <?php if ($secret): ?><section>کلید جدید <?= $esc($_POST['client_id']) ?> را اکنون ذخیره کنید. فقط یک بار نمایش داده می‌شود.
 <input readonly aria-label="کلید سرویس" id="service-secret" dir="ltr" value="<?= $esc($secret) ?>"></section>
 <?php elseif (isset($_GET['saved'])): ?><section>درخواست ثبت شد.</section><?php endif ?>
-<div class="cols">
-<?php foreach (['کاربران مرورگر در ۵ دقیقهٔ اخیر'=>$online,'توکن‌های فعال سرویس‌ها'=>array_sum($counts),'رویداد موفق در ۲۴ ساعت'=>$stats['successes'],
-    'ورود یا تبادل ناموفق'=>$stats['failures'],'خروج سراسری در ۲۴ ساعت'=>$stats['logouts']] as $label=>$value): ?>
-<article><?= $label ?><strong><?= (int)$value ?></strong></article>
+<?php if ($tab==='overview'): ?>
+<div class="toolbar"><h2>فعالیت حساب‌ها</h2><div class="range">
+<?php foreach ([1=>'امروز',7=>'۷ روز',30=>'۳۰ روز'] as $length=>$name): ?>
+<a href="?days=<?= $length ?>" <?= $length===$period?'aria-current="true"':'' ?>><?= $name ?></a>
+<?php endforeach ?></div></div>
+<section class="metrics">
+<?php foreach (['آنلاین در ۵ دقیقهٔ اخیر'=>$online,'توکن فعال'=>array_sum($counts),'ورود و تبادل موفق'=>$success,
+    'تلاش ناموفق'=>$failures,'خروج سراسری'=>$logouts] as $label=>$value): ?>
+<div><span><?= $label ?></span><strong><?= number_format($value) ?></strong></div>
 <?php endforeach ?>
+</section>
+<div class="overview-grid">
+<section>
+<div class="toolbar"><h2>روند ورود و تبادل کد</h2><b><?= $total ? round(100*$success/$total,1).'٪ موفق' : 'بدون داده' ?></b></div>
+<div class="legend"><span>موفق</span><span>سایر درخواست‌ها</span></div>
+<?php if ($total): ?>
+<div class="plot" dir="ltr">
+<?php for ($i=$offset; $i>=0; $i--):
+    $date = $today->modify("-$i days")->format('Y-m-d');
+    $point = $days[$date] ?? ['total'=>0,'successes'=>0];
+    $caption = $date.' · '.$point['successes'].' / '.$point['total'];
+?>
+<div class="column" title="<?= $esc($caption) ?>" aria-label="<?= $esc($caption) ?>">
+<div class="bar" style="height:<?= 100*$point['total']/$peak ?>%"><i style="height:<?= 100*$point['successes']/max(1,$point['total']) ?>%"></i></div>
+<?php if ($period<=7 || $i%6===0 || $i===$offset): ?><small><?= substr($date,5) ?></small><?php endif ?>
 </div>
-<section><h2>موفقیت ورود و تبادل کد · <?= $period ?> روز</h2>
-<div class="line"><a href="?days=1">امروز</a><a href="?days=7">هفته</a><a href="?days=30">ماه</a></div>
-<?php if (!$days): ?>هنوز رویدادی ثبت نشده است.<?php endif ?>
-<?php foreach ($days as $day): ?>
-<div class="line"><bdi><?= $esc($day['day']) ?></bdi><progress value="<?= (int)$day['successes'] ?>" max="<?= (int)$day['total'] ?>"></progress>
-<?= (int)$day['successes'] ?> از <?= (int)$day['total'] ?></div>
+<?php endfor ?>
+</div>
+<?php else: ?><p class="empty">در این بازه درخواستی ثبت نشده است.</p><?php endif ?>
+</section>
+<section><div class="toolbar"><h2>نشست‌های دستگاه‌ها</h2><a href="?tab=sessions">نشست‌ها ←</a></div>
+<?php $deviceRows = $devices->fetchAll(); ?>
+<?php if (!$deviceRows): ?><p class="empty">نشست مرورگر فعالی وجود ندارد.</p><?php endif ?>
+<?php foreach ($deviceRows as $device): ?>
+<div class="line"><bdi><?= $esc($device['browser'].' · '.$device['os']) ?></bdi>
+<span><?= $esc($device['device_type']) ?></span><b><?= number_format($device['total']) ?></b></div>
 <?php endforeach ?></section>
-<section><details><summary>مرورگرها و سیستم‌عامل‌های فعال</summary>
-<?php foreach ($devices as $device): ?>
-<div class="line"><bdi><?= $esc(implode(' · ',[$device['device_type'],$device['os'],$device['browser']])) ?></bdi>
-<?= (int)$device['total'] ?> نشست</div>
-<?php endforeach ?></details></section>
-<section><h2>سرویس‌های متصل</h2>
-<a href="?new=1#service">افزودن سرویس</a>
+</div>
+<?php endif ?>
+<?php if ($showServices): ?>
+<section><div class="toolbar"><h2>سرویس‌های متصل</h2><span><?= count($clients) ?> سرویس · <?= $period ?> روز اخیر</span></div>
 <?php foreach ($clients as $id=>$client):
     if (empty($client['sso_callbacks'])) continue;
     $callback = $client['sso_callbacks'][0];
 ?>
-<div class="line"><b><?= $esc($client['label'] ?? $id) ?></b>
-<bdi><?= $esc($id) ?></bdi> <?= !in_array('sso.exchange',$client['permissions']) ? 'تعلیق' : 'فعال' ?>
-<?php if (isset($services[$id])): ?>
-<span><?= round(100*$services[$id]['successes']/$services[$id]['total'],1) ?>٪ موفق · آخرین تلاش <bdi><?= $esc($services[$id]['seen']) ?></bdi></span>
-<?php endif ?>
-<span><?= (int)($counts[$id] ?? 0) ?> توکن</span>
-<span><?= empty($client['sso_pkce'])?'بدون PKCE':'PKCE' ?></span>
-<span><?= ssoBrowserHandoffAllowed($client,$callback)?'فرم داخلی فعال':'فقط دریافت نشست' ?></span>
-<a href="?trace=<?= urlencode($id) ?>#events">گزارش</a>
+<?php $enabled = in_array('sso.exchange',$client['permissions'] ?? [],true); ?>
+<div class="service-row">
+<div><b><?= $esc($client['label'] ?? $id) ?></b>
+<small dir="ltr"><?= $esc(parse_url($callback,PHP_URL_HOST)) ?></small></div>
+<span class="state <?= $enabled?'good':'bad' ?>"><?= $enabled?'فعال':'تعلیق' ?></span>
+<div><?= number_format($counts[$id] ?? 0) ?> توکن فعال
+<small><?= isset($services[$id]) ? round(100*$services[$id]['successes']/$services[$id]['total'],1).'٪ موفق' : 'بدون تلاش ورود' ?></small></div>
+<div><?= ssoBrowserHandoffAllowed($client,$callback)?'فرم داخلی':'فقط دریافت نشست' ?>
+<small><?= empty($client['sso_pkce'])?'بدون PKCE':'PKCE' ?><?= empty($client['sms_login'])?'':' · پیامک' ?><?= empty($client['email_login'])?'':' · ایمیل' ?></small></div>
+<div class="actions">
+<a href="?tab=events&client=<?= urlencode($id) ?>">گزارش</a>
 <?php if (!empty($client['managed'])): ?><a href="?edit=<?= urlencode($id) ?>#service">ویرایش</a><?php else: ?>تنظیمات فایل<?php endif ?>
-</div>
-<details><summary>بررسی اتصال و نمونهٔ PHP</summary>
+</div></div>
+<details><summary>اطلاعات اتصال و نمونهٔ PHP</summary>
+<p>شناسهٔ سرویس <bdi><?= $esc($id) ?></bdi> · آخرین تلاش <bdi><?= $esc($services[$id]['seen'] ?? '—') ?></bdi></p>
 <?php foreach ($client['sso_callbacks'] as $url): ?>
 <p><bdi><?= $esc($url) ?></bdi> · <?= ssoClientId($url)===(string)$id?'معتبر':'غیرفعال یا تکراری' ?></p>
 <?php endforeach ?>
 <pre dir="ltr"><?= $esc("require 'VenuxIdentity.php';\n\$auth = new VenuxIdentity(".var_export((string)$id,true).", ".var_export($callback,true).", getenv('VENUX_SECRET'));\n\$auth->start();") ?></pre>
 </details>
 <?php endforeach ?></section>
+<?php endif ?>
 <?php function confirmSsoAdmin(string $csrf): void { ?>
 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf) ?>">
 <div class="cols">
@@ -177,7 +221,8 @@ require __DIR__.'/layout_header.php';
 <label>کد دومرحله‌ای در صورت فعال بودن<input name="otp" autocomplete="one-time-code"></label>
 </div>
 <?php } ?>
-<section id="service"><details <?= $row || isset($_GET['new'])?'open':'' ?>><summary><?= $row?'ویرایش سرویس':'ثبت سرویس جدید' ?></summary>
+<?php if ($tab==='clients' && ($row || isset($_GET['new']))): ?>
+<section id="service"><h2><?= $row?'ویرایش سرویس':'ثبت سرویس جدید' ?></h2>
 <form method="post" id="sso-form">
 <input type="hidden" name="revision" value="<?= (int)($row['revision'] ?? 0) ?>">
 <div class="cols">
@@ -189,16 +234,17 @@ require __DIR__.'/layout_header.php';
 <label>وب‌هوک اختیاری روی دامنهٔ بازگشت<input dir="ltr" name="webhook" type="url" value="<?= $esc($row['webhook'] ?? '') ?>"></label>
 <div class="line">
 <label><input name="enabled" type="checkbox" <?= ($row['enabled'] ?? true)?'checked':'' ?>> فعال</label>
+<label><input name="handoff" type="checkbox" <?= !empty($row['handoff'])?'checked':'' ?>> فرم داخلی سایت مورد اعتماد</label>
+<label><input name="sms_login" type="checkbox" <?= !empty($row['sms_login'])?'checked':'' ?>> ورود پیامکی با کاوه‌نگار</label>
 <label><input name="email_login" type="checkbox" <?= !empty($row['email_login'])?'checked':'' ?>> ورود با ایمیل تأییدشده برای فرم داخلی</label>
 <label><input name="require_mfa" type="checkbox" <?= !empty($row['require_mfa'])?'checked':'' ?>> فقط حساب‌های دارای ورود دومرحله‌ای</label>
-<label><input name="handoff" type="checkbox" <?= !empty($row['handoff'])?'checked':'' ?>> فرم داخلی سایت مورد اعتماد</label>
 <?php if ($row): ?><label><input name="rotate" type="checkbox"> تعویض فوری کلید</label><?php endif ?>
 </div>
-<div class="line">اطلاعات اضافی
+<div class="line"><b>اطلاعات اضافی</b>
 <?php foreach (SSO_CLAIMS as $claim): ?>
 <label><input type="checkbox" name="scopes[]" value="<?= $claim ?>" <?= in_array($claim,explode(',',$row['scopes'] ?? ''))?'checked':'' ?>> <?= $claim ?></label>
 <?php endforeach ?></div>
-<div class="line">رویدادهای وب‌هوک
+<div class="line"><b>رویدادهای وب‌هوک</b>
 <?php foreach (SSO_NOTIFICATIONS as $event): ?>
 <label><input type="checkbox" name="notifications[]" value="<?= $event ?>" <?= in_array($event,explode(',',$row['notifications'] ?? 'session.revoked_all'))?'checked':'' ?>> <?= $event ?></label>
 <?php endforeach ?></div>
@@ -206,7 +252,11 @@ require __DIR__.'/layout_header.php';
 <?php confirmSsoAdmin($csrfToken) ?>
 <button>ذخیرهٔ تنظیمات</button>
 <?php if (!empty($row['webhook'])): ?><button name="test_hook" value="<?= $esc($edit) ?>">ارسال آزمایشی به مقصد ذخیره‌شده</button><?php endif ?>
-</form></details></section>
+</form></section>
+<?php endif ?>
+<?php if ($tab==='tools'): ?>
+<section><div class="toolbar"><h2>اتصال سایت با فرم اختصاصی</h2>
+<a href="?download=guide">دانلود راهنمای API</a><a href="?download=php">نمونهٔ PHP</a></div></section>
 <section>
 <h2>آزمایش ورود بدون نمایش فرم Core</h2>
 <p>آدرس بازگشت را با تنظیمات سرویس تطبیق دهید و ساخت چالش S256 و دسترسی مرورگر به کوکی را بررسی کنید.</p>
@@ -232,13 +282,9 @@ require __DIR__.'/layout_header.php';
 <?php if (isset($inspected)): ?>
 <p role="status"><?= $inspected ? $esc(implode(' · ',$inspected)) : 'توکن فعال پیدا نشد.' ?></p>
 <?php endif ?>
-<?php foreach ($pdo->query("SELECT a.client_id,t.user_id,t.created_at,t.last_used_at,t.expires_at,a.scopes
-    FROM sso_access a JOIN user_tokens t ON t.id=a.token_id WHERE t.expires_at>NOW() ORDER BY t.id DESC LIMIT 50") as $item): ?>
-<div class="line"><bdi><?= $esc($item['client_id']) ?></bdi>
-کاربر <?= (int)$item['user_id'] ?> · آخرین استفاده <bdi><?= $esc($item['last_used_at'] ?? '—') ?></bdi>
-انقضا <bdi><?= $esc($item['expires_at']) ?></bdi> <bdi><?= $esc($item['scopes']) ?></bdi></div>
-<?php endforeach ?>
 </section>
+<?php endif ?>
+<?php if ($tab==='overview'): ?>
 <section>
 <h2>هشدارهای ده دقیقهٔ اخیر</h2>
 <?php $risks = $pdo->query("SELECT client_id,outcome,COUNT(*) failures FROM sso_events
@@ -250,18 +296,7 @@ require __DIR__.'/layout_header.php';
 <?= (int)$risk['failures'] ?> خطا · <bdi><?= $esc($risk['outcome']) ?></bdi></div>
 <?php endforeach ?>
 </section>
-<section id="events"><h2>ردیابی درخواست و رویدادهای امنیتی</h2>
-<form class="cols"><input aria-label="شناسهٔ درخواست یا سرویس" name="trace" dir="ltr" placeholder="Request ID / Client ID" value="<?= $esc($trace) ?>"><button>جست‌وجو</button></form>
-<?php foreach ($events as $entry): ?>
-<div class="line"><?php foreach (['created_at','client_id','user_id','event','outcome','request_id'] as $field): ?>
-<bdi><?= $esc($entry[$field]) ?></bdi><?php endforeach ?></div>
-<?php endforeach ?></section>
-<section><h2>تحویل وب‌هوک‌ها</h2>
-<?php foreach ($pdo->query('SELECT * FROM sso_deliveries ORDER BY id DESC LIMIT 30') as $job): ?>
-<div class="line"><bdi><?= $esc($job['client_id'].' · '.$job['event'].' · '.$job['created_at']) ?></bdi>
-<?= $job['sent_at']?'تحویل شد':((int)$job['attempts']>=6?'متوقف':'در صف') ?> · <?= (int)$job['attempts'] ?> تلاش
-<?php if (!$job['sent_at']): ?><details><summary>ارسال مجدد</summary><form method="post"><?php confirmSsoAdmin($csrfToken) ?>
-<button name="retry" value="<?= (int)$job['id'] ?>">ثبت</button></form></details><?php endif ?>
-</div><?php endforeach ?></section>
+<?php endif ?>
+<?php if (in_array($tab,['sessions','events','hooks'],true)) require __DIR__.'/sso_records.php'; ?>
 </div>
 <?php require __DIR__.'/layout_footer.php'; ?>

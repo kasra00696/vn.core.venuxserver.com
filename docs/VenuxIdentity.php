@@ -24,7 +24,7 @@ final class VenuxIdentity
         curl_setopt_array($curl, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT => 12,
+            CURLOPT_TIMEOUT => $action === 'sms_request' ? 25 : 12,
             CURLOPT_POSTFIELDS => json_encode($data, JSON_THROW_ON_ERROR),
             CURLOPT_HTTPHEADER => ['Authorization: '.$authorization, 'Content-Type: application/json'],
         ]);
@@ -98,19 +98,39 @@ final class VenuxIdentity
         return 'authenticated';
     }
 
+    public function requestSms(string $phone): array
+    {
+        if (($_SESSION['vn_binding']['expires'] ?? 0)<time()) return ['error'=>'restart'];
+        $pending = $_SESSION['vn_sms'] ?? [];
+        if (($pending['retry'] ?? 0)>time()) return ['retry_after'=>$pending['retry']-time()];
+        $result = $this->request('sms_request', ['phone'=>$phone], $this->service());
+        if (!$result['success']) return ['error'=>'rejected','message'=>$result['message']];
+        $_SESSION['vn_sms'] = [
+            'id'=>$result['request_id'],'expires'=>time()+$result['expires_in'],
+            'retry'=>time()+$result['retry_after'],
+        ];
+        return ['retry_after'=>$result['retry_after']];
+    }
+
     /** Call only after checking the site's CSRF token. Return only safe fields to the view. */
     public function submit(string $action, array $form): array
     {
-        if (!in_array($action, ['login','register'],true)) throw new InvalidArgumentException();
+        if (!in_array($action, ['login','register','sms_verify'],true)) throw new InvalidArgumentException();
         $binding = $_SESSION['vn_binding'] ?? [];
         if (($binding['expires'] ?? 0)<time()) return ['error'=>'restart'];
         $state = bin2hex(random_bytes(24));
         $input = array_intersect_key($form, array_flip(['identifier','username','password','otp','email','phone','display_name']));
+        if ($action === 'sms_verify') {
+            $sms = $_SESSION['vn_sms'] ?? [];
+            if (($sms['expires'] ?? 0)<time()) return ['error'=>'expired'];
+            $input = ['request_id'=>$sms['id'],'code'=>$form['code'] ?? '','otp'=>$form['otp'] ?? ''];
+        }
         $input['browser_handoff'] = [
             'redirect_uri'=>$this->callback, 'state'=>$state, 'browser_challenge'=>$binding['value'],
         ];
         $result = $this->request($action, $input, $this->service());
         if (!$result['success']) return ['error'=>$result['error_code'] ?? 'rejected','message'=>$result['message']];
+        unset($_SESSION['vn_sms']);
         if (!isset($result['browser_handoff']['code'])) return ['error'=>'handoff_failed'];
         $_SESSION['vn_flow'] = ['state'=>$state,'pending'=>$result['token_data']['token'],'expires'=>time()+90];
         header('Referrer-Policy: origin');
@@ -135,7 +155,7 @@ final class VenuxIdentity
         if (empty($_SESSION['vn_token'])) throw new DomainException('No local credential');
         $result = $this->request('logout', [], 'Bearer '.$_SESSION['vn_token']);
         if (!$result['success']) throw new RuntimeException('Logout not confirmed');
-        unset($_SESSION['vn_token'],$_SESSION['vn_flow'],$_SESSION['vn_binding']);
+        unset($_SESSION['vn_token'],$_SESSION['vn_flow'],$_SESSION['vn_binding'],$_SESSION['vn_sms']);
         session_regenerate_id(true);
         return $result['revoked'];
     }

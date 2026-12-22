@@ -285,11 +285,33 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const sso = page.locator('#sso-form');
         const created = await request('control/sso.php', 200, {method:'POST',form:{
             csrf_token:await sso.locator('[name=csrf_token]').inputValue(), client_id:'portal', label:'Portal',
-            callbacks:loginCallback, revision:'0', days:'3', handoff:'on', enabled:'on', webhook:'',
+            callbacks:loginCallback, revision:'0', days:'3', handoff:'on', sms_login:'on', enabled:'on', webhook:'',
             password:process.env.WEB_TEST_PASSWORD
         }});
         const serviceKey = (await created.text()).match(/id="service-secret" dir="ltr" value="([a-f0-9]{64})"/);
         assert.ok(serviceKey, 'Managed service was not created');
+        const phpFlags = process.env.VENUX_TEST_PHP_INI ? ['-c',process.env.VENUX_TEST_PHP_INI] : [];
+        require('node:child_process').execFileSync(process.env.PHP_BINARY || 'php',[...phpFlags,'-r',`
+            require 'config/database.php';
+            if (DB_NAME !== getenv('VENUX_TEST_WEB_DB')) throw new RuntimeException('Wrong fixture database');
+            $pdo = getDBConnection();
+            $pdo->prepare("UPDATE users SET phone='09121112233',phone_verified_at=NOW() WHERE id=?")->execute([$argv[1]]);
+        `,String(user.id)]);
+        const phoneHeaders = {Authorization:'Service portal:'+serviceKey[1]};
+        const smsStart = await request('api/auth.php?action=sms_request',200,{
+            method:'POST',headers:phoneHeaders,data:{phone:'+۹۸۹۱۲۱۱۱۲۲۳۳'}
+        });
+        const smsRequest = await smsStart.json();
+        assert.equal(smsRequest.expires_in,180);
+        const smsCode = require('node:fs').readFileSync(process.env.WEB_SMS_CAPTURE,'utf8');
+        const submitCode = code => page.request.post(apiUrl('sms_verify'), {
+            headers:phoneHeaders,data:{request_id:smsRequest.request_id,code}
+        });
+        assert.equal((await submitCode('000000')).status(),401);
+        const byPhone = await (await submitCode(smsCode)).json();
+        assert.equal(byPhone.user.uuid,user.uuid);
+        assert.equal(byPhone.user.phone,undefined);
+        assert.equal((await submitCode(smsCode)).status(),401);
         const sessionCheck = await request('sso_session.php?' + new URLSearchParams({
             prompt:'none', redirect_uri:loginCallback, state:id.repeat(4), code_challenge:'a'.repeat(43)
         }),303);
@@ -385,6 +407,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const globalLogout = await (await page.request.post(apiUrl('logout'),scoped)).json();
         assert.equal(globalLogout.scope,'global');
         assert.equal(globalLogout.revoked,true);
+        await request('api/auth.php?action=verify_token',401,{headers:{Authorization:'Bearer '+byPhone.token_data.token}});
         await request(oidc+'userinfo',401,{headers:{Authorization:'Bearer '+tokens.access_token}});
         await request('api/auth.php?action=verify_token',401,{headers:bearer});
         await request('account.php',303,{headers:keyHeaders});
@@ -453,11 +476,15 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         console.log('Checking admin pages at mobile and desktop widths');
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
-            for (const path of ['index','users','finance','reconciliation','invoices','health','sms','admins','system_keys','sso','modules',
+            for (const path of ['sso.php?tab=sessions','sso.php?tab=events','sso.php?tab=tools','sso.php?tab=hooks','sso.php?edit=portal','index','users','finance','reconciliation','invoices','health','sms','admins','system_keys','sso','modules',
                 'settings','account_security','password_reset_settings','api_docs','export_pdf.php?doc=api',
                 'export_pdf.php?doc=code',
                 'user_detail.php?id=' + user.id, 'invoice_detail.php?invoice=' + invoice]) {
                 await check('control/'+path+(path.includes('?')?'':'.php'));
+                if (path==='sso') {
+                    const heights = await page.locator('.plot .bar').evaluateAll(bars=>bars.map(bar=>bar.offsetHeight));
+                    assert.ok(heights.some(height=>height>0),'Missing daily totals in SSO chart');
+                }
                 const fields = await page.evaluate(() => [...document.querySelectorAll('input,select,textarea')]
                     .filter(el => el.offsetWidth && !el.labels?.length && !el.ariaLabel && !el.getAttribute('aria-labelledby')).map(el=>el.name));
                 assert.deepEqual(fields,[],path);

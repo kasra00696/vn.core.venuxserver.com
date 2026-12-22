@@ -37,10 +37,30 @@ $webhookKey = hash('sha256','test-only');
 $fresh->prepare("INSERT INTO sso_services(client_id,label,callbacks,key_hash,scopes,lifetime_days,webhook)
     VALUES ('hooks','Hook test','[]',?,'',1,'https://8.8.8.8/test')")->execute([$webhookKey]);
 $hookClient = ['managed'=>true,'id'=>'hooks'];
+$fresh->exec("INSERT INTO sso_sms_clients(client_id) VALUES ('hooks')");
+$fresh->exec("UPDATE users SET phone='09121112233',phone_verified_at=NOW() WHERE id=1");
+$smsClient = $hookClient + ['require_mfa'=>false,'scopes'=>''];
+$proof = '';
+CoreExternalTransport::useTestAdapters(static function($url,$options) use (&$proof): array {
+    parse_str($options[CURLOPT_POSTFIELDS],$payload);
+    $proof = $payload['token'];
+    return ['{"return":{"status":200},"entries":[{"messageid":456}]}','',200];
+});
+$smsId = requestSsoSms($fresh,$smsClient,'09121112233');
+expect(strlen($proof)===6,'SMS not dispatched');
+$fresh->prepare('INSERT INTO core_user_factors(user_id,secret,last_step) VALUES (1,?,0)')->execute([random_bytes(20)]);
+$secondFactor = verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true);
+expect(($secondFactor['error_code'] ?? '')==='OTP_REQUIRED','SMS skipped MFA');
+for ($attempt=0;$attempt<4;$attempt++) {
+    expect(!verifySsoChallenge($fresh,$smsClient,$smsId,'000000',null,true)['success'],'Invalid SMS accepted');
+}
+$fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');
+expect(!verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'],'SMS attempt cap ignored');
 generateUserCoreToken($fresh,1,1,$hookClient);
 generateUserCoreToken($fresh,1,1,$hookClient);
 $logout = generateUserCoreToken($fresh,1)['token'];
 logoutCoreAccount($fresh,coreTokenDigest($logout));
+expect((int)$fresh->query('SELECT COUNT(*) FROM sso_sms_login')->fetchColumn()===0,'SMS survived logout');
 expect((int)$fresh->query('SELECT COUNT(*) FROM sso_deliveries')->fetchColumn()===1,'Expected one event per client');
 CoreExternalTransport::useTestAdapters(static function(string $url, array $options) use ($webhookKey): array {
     $headers = $options[CURLOPT_HTTPHEADER];

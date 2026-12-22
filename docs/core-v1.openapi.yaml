@@ -166,12 +166,12 @@ paths:
   /api/auth.php:
     post:
       summary: Sign in, exchange a PKCE code, or log out the entire account
-      description: Login and exchange_code require a JSON body. Logout revokes all browser sessions, access tokens and outstanding codes for the account. Send the token as Authorization Bearer or in the JSON body.
+      description: For sms_request and sms_verify, send Service credentials and JSON. sms_request returns request_id, expires_in (180 seconds) and retry_after (60 seconds). sms_verify returns token_data and user, or OTP_REQUIRED if a second factor is required. Logout revokes all browser sessions, access tokens and outstanding codes for the account. Send the token as Authorization Bearer or in the JSON body.
       parameters:
         - name: action
           in: query
           required: true
-          schema: {type: string, enum: [login, register, email_request, email_verify, verify_token, profile, exchange_code, logout]}
+          schema: {type: string, enum: [login, register, email_request, email_verify, sms_request, sms_verify, verify_token, profile, exchange_code, logout]}
       requestBody:
         required: false
         content:
@@ -198,6 +198,18 @@ paths:
                     password: {type: string, format: password}
                     email: {type: string, format: email}
                     phone: {type: string}
+                    browser_handoff: *handoff
+                - type: object
+                  required: [phone]
+                  not: {required: [password]}
+                  properties:
+                    phone: {type: string, example: '09123456789'}
+                - type: object
+                  required: [request_id, code]
+                  properties:
+                    request_id: {type: string, pattern: '^[a-f0-9]{48}$'}
+                    code: {type: string, description: Six digits from the SMS}
+                    otp: {type: string, description: Second factor or recovery code}
                     browser_handoff: *handoff
                 - type: object
                   required: [email, redirect_uri]

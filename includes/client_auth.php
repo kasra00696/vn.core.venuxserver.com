@@ -184,6 +184,7 @@ function revokeCoreUserTokens(PDO $pdo, int $userId): void
     $pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
     queueSsoEvent($pdo, $userId, 'session.revoked_all');
     $pdo->prepare('DELETE FROM user_browser_sessions WHERE user_id = ?')->execute([$userId]);
+    $pdo->prepare('DELETE FROM sso_sms_login WHERE user_id=?')->execute([$userId]);
     $pdo->prepare('DELETE FROM sso_email_login WHERE user_id=?')->execute([$userId]);
     $pdo->prepare('DELETE FROM sso_codes WHERE user_id = ?')->execute([$userId]);
     $pdo->prepare('DELETE FROM user_tokens WHERE user_id = ?')->execute([$userId]);

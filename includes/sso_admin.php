@@ -6,6 +6,9 @@ function saveSsoService(PDO $pdo, array $input, int $admin): ?string
     foreach (['client_id','label','callbacks','webhook','revision','days'] as $field) {
         if (!is_string($input[$field] ?? null)) throw new DomainException('فرم ناقص است.');
     }
+    if (isset($input['sms_login']) && !isset($input['handoff'])) {
+        throw new DomainException('برای ورود پیامکی، فرم داخلی سرویس را هم فعال کنید.');
+    }
     $id = trim($input['client_id']);
     $label = trim($input['label']);
     $urls = array_unique(preg_split('/\s+/', trim($input['callbacks'])));
@@ -60,6 +63,11 @@ function saveSsoService(PDO $pdo, array $input, int $admin): ?string
         } else {
             $pdo->prepare('INSERT INTO sso_services(label,callbacks,key_hash,enabled,handoff,scopes,lifetime_days,webhook,require_mfa,notifications,email_login,client_id)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')->execute($values);
+        }
+        // Invalidate pending SMS proofs on every policy or credential change.
+        $pdo->prepare('DELETE FROM sso_sms_clients WHERE client_id=?')->execute([$id]);
+        if (isset($input['sms_login'])) {
+            $pdo->prepare('INSERT INTO sso_sms_clients(client_id) VALUES (?)')->execute([$id]);
         }
         ssoEvent($pdo,$id, $secret ? 'key.issued' : 'service.updated', 'admin-'.$admin);
         $pdo->commit();

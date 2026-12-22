@@ -28,37 +28,80 @@ function requestSsoEmail(PDO $pdo, array $client, string $email, string $redirec
     return $request;
 }
 
+function requestSsoSms(PDO $pdo, array $client, string $phone): string
+{
+    require_once __DIR__.'/kavenegar.php';
+    $request = bin2hex(random_bytes(24));
+    if (!reserveCoreAttempt($pdo,'sms-login-minute',$phone,1,60)
+        || !reserveCoreAttempt($pdo,'sms-login',$phone,4,900)
+        || !reserveCoreAttempt($pdo,'sms-login-client',$client['id'],1000,600)) {
+        return $request;
+    }
+    $lookup = $pdo->prepare("SELECT id FROM users WHERE phone=? AND phone_verified_at IS NOT NULL AND status='active'");
+    $lookup->execute([$phone]);
+    $id = (int)$lookup->fetchColumn();
+    if (!$id) return $request;
+
+    $code = (string)random_int(100000,999999);
+    $digest = passwordResetOtpDigest('sms-login-'.$request,$code);
+    $pdo->prepare("INSERT INTO sso_sms_login(request_id,client_id,user_id,destination,otp_hash,expires_at)
+        VALUES (?,?,?,?,?,NOW()+INTERVAL 3 MINUTE)
+        ON DUPLICATE KEY UPDATE request_id=VALUES(request_id),destination=VALUES(destination),
+            otp_hash=VALUES(otp_hash),expires_at=VALUES(expires_at)")
+        ->execute([$request,$client['id'],$id,$phone,$digest]);
+    try {
+        $sent = sendKavenegarLookup($pdo,$phone,'',$code,null,null,$id);
+        if (!$sent['success']) throw new RuntimeException('SMS lookup failed');
+    } catch (Throwable $e) {
+        $pdo->prepare('DELETE FROM sso_sms_login WHERE request_id=?')->execute([$request]);
+        coreIncident($pdo,'sso.sms',$e);
+        ssoEvent($pdo,$client['id'],'sms.delivery','failed',$id);
+    }
+    return $request;
+}
+
 function verifySsoEmail(PDO $pdo, array $client, string $request, string $proof, mixed $otp): array
 {
+    return verifySsoChallenge($pdo,$client,$request,$proof,$otp,false);
+}
+
+function verifySsoChallenge(PDO $pdo, array $client, string $request, string $proof, mixed $otp, bool $sms): array
+{
+    $table = $sms ? 'sso_sms_login' : 'sso_email_login';
+    $field = $sms ? 'phone' : 'email';
+    $pattern = $sms ? '/^[0-9]{6}$/D' : '/^(?:[0-9]{8}|[a-f0-9]{64})$/D';
     $failed = ['success'=>false,'message'=>'کد ورود نامعتبر یا منقضی است.'];
-    if (!preg_match('/^[a-f0-9]{48}$/D',$request) || !preg_match('/^(?:[0-9]{8}|[a-f0-9]{64})$/D',$proof)
-        || !reserveCoreAttempt($pdo,'email-proof',$request,6,300)) return $failed;
-    $query = $pdo->prepare('SELECT user_id FROM sso_email_login WHERE request_id=? AND client_id=? AND expires_at>NOW()');
+    if (!preg_match('/^[a-f0-9]{48}$/D',$request) || !preg_match($pattern,$proof)) return $failed;
+    $query = $pdo->prepare("SELECT user_id FROM $table WHERE request_id=? AND client_id=? AND expires_at>NOW()");
     $query->execute([$request,$client['id']]);
     $id = (int)$query->fetchColumn();
-    if (!$id) return $failed;
+    if (!$id || !reserveCoreAttempt($pdo,$field.'-proof',$request,$sms ? 5 : 6,300)) return $failed;
     $pdo->beginTransaction();
     try {
         $account = $pdo->prepare("SELECT id,uuid,username,display_name,email,phone,is_verified FROM users
-            WHERE id=? AND status='active' AND email_verified_at IS NOT NULL FOR UPDATE");
+            WHERE id=? AND status='active' AND {$field}_verified_at IS NOT NULL FOR UPDATE");
         $account->execute([$id]);
         $user = $account->fetch();
-        $row = $pdo->prepare('SELECT * FROM sso_email_login WHERE request_id=? AND user_id=? AND client_id=? AND expires_at>NOW() FOR UPDATE');
+        $row = $pdo->prepare("SELECT * FROM $table WHERE request_id=? AND user_id=? AND client_id=? AND expires_at>NOW() FOR UPDATE");
         $row->execute([$request,$id,$client['id']]);
         $entry = $row->fetch();
-        if (!$user || !$entry || $entry['destination']!==$user['email']) return $failed;
-        $valid = strlen($proof)===8
-            ? hash_equals($entry['otp_hash'],passwordResetOtpDigest('login-'.$request,$proof))
-            : hash_equals($entry['link_hash'],hash('sha256',$proof));
+        if (!$user || !$entry || $entry['destination']!==$user[$field]) return $failed;
+        if ($sms) {
+            $valid = hash_equals($entry['otp_hash'],passwordResetOtpDigest('sms-login-'.$request,$proof));
+        } else {
+            $valid = strlen($proof)===8
+                ? hash_equals($entry['otp_hash'],passwordResetOtpDigest('login-'.$request,$proof))
+                : hash_equals($entry['link_hash'],hash('sha256',$proof));
+        }
         if (!$valid) return $failed;
         $factor = coreUserFactor($pdo,$id);
         if (!$factor && $client['require_mfa']) return $failed;
         if ($factor && !coreAcceptFactor($pdo,$id,$factor,$otp)) {
             return ['success'=>false,'error_code'=>'OTP_REQUIRED','message'=>'کد برنامهٔ رمزساز را وارد کنید.'];
         }
-        $pdo->prepare('DELETE FROM sso_email_login WHERE request_id=?')->execute([$request]);
+        $pdo->prepare("DELETE FROM $table WHERE request_id=?")->execute([$request]);
         $token = generateUserCoreToken($pdo,$id,30,$client);
-        logUserActivity($pdo,$id,'email_login');
+        logUserActivity($pdo,$id,$sms ? 'sms_login' : 'email_login');
         $pdo->commit();
         return ['success'=>true,'user'=>$user,'token_data'=>$token];
     } finally {
