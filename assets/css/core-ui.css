@@ -59,6 +59,13 @@ body:has(#sideDrawer[open]){overflow:hidden}
 #vn-search li a{display:block;border-radius:.5rem;padding:.7rem;overflow-wrap:anywhere;font-size:.86rem}
 #vn-search li a:is(:hover,:focus){background:var(--bg-surface);color:var(--vn-action)}
 #vn-search button{font-size:1.4rem;min-width:44px;min-height:44px}
+.vn-dashboard-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem}
+.vn-dashboard-metric{display:block;box-shadow:0 1px 2px #0f172a0d}
+a.vn-dashboard-metric:hover{border-color:var(--vn-action)}
+.vn-dashboard-icon{display:inline-grid;place-items:center;flex:none;width:2.25rem;height:2.25rem;border-radius:.75rem;background:var(--accent-vivid-soft);color:var(--vn-action)}
+.vn-dashboard-task{display:grid;grid-template-columns:auto minmax(0,1fr) fit-content(45%);align-items:center;gap:.625rem;min-height:44px;padding:.5rem .25rem;border-radius:.5rem;font-size:.875rem;font-weight:650;overflow-wrap:anywhere}
+.vn-dashboard-task:hover{background:var(--bg-surface)}
+.vn-dashboard-count{justify-self:end;padding:.15rem .5rem;border-radius:.5rem;background:var(--bg-surface);font-variant-numeric:tabular-nums;font-weight:800}
 #main-content table th{font-weight:750;line-height:1.8}
 #main-content table tbody tr:focus-within{background:color-mix(in srgb,var(--vn-action) 6%,transparent)}
 #main-content table bdi{font-variant-numeric:tabular-nums}

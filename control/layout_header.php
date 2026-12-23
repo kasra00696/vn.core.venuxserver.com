@@ -9,6 +9,7 @@ requireAdminAuth('../login.php');
 require_once __DIR__ . '/../includes/schema_migrations.php';
 
 $pdo = getDBConnection();
+$panelAssetVersion = rawurlencode(coreReleaseId());
 $currentAdmin = getCurrentAdmin();
 $csrfToken = generateCsrfToken();
 $currentPage = basename($_SERVER['PHP_SELF']);
@@ -134,8 +135,8 @@ function getVenuxNavSvg($key) {
     </style>
 
     <!-- کتابخانه Tailwind CSS جهت استایل‌دهی فلوئید و مدرن -->
-    <link rel="stylesheet" href="/assets/css/tailwind.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
+    <link rel="stylesheet" href="/assets/css/tailwind.css?v=<?= $panelAssetVersion ?>">
+    <link rel="stylesheet" href="/assets/css/style.css?v=<?= $panelAssetVersion ?>">
     
     <style>
         * {
@@ -188,7 +189,7 @@ function getVenuxNavSvg($key) {
         }
 
     </style>
-    <link rel="stylesheet" href="/assets/css/core-ui.css">
+    <link rel="stylesheet" href="/assets/css/core-ui.css?v=<?= $panelAssetVersion ?>">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-clip">
     <a class="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
@@ -218,7 +219,7 @@ function getVenuxNavSvg($key) {
 
     <div class="flex min-w-0 flex-1 flex-col">
         <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 sm:px-8">
-            <h1 class="min-w-0 break-words text-base font-extrabold sm:text-lg"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت', ENT_QUOTES, 'UTF-8'); ?></h1>
+            <h1 class="min-w-0 break-words text-lg font-extrabold sm:text-xl"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت', ENT_QUOTES, 'UTF-8'); ?></h1>
 
             <div class="flex items-center gap-2">
                 <button id="vn-search-open" hidden type="button" aria-label="جست‌وجو در پنل" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">جست‌وجو <kbd>Ctrl K</kbd></button>
@@ -242,7 +243,7 @@ function getVenuxNavSvg($key) {
             <p class="text-sm" role="status"></p>
             <ul></ul>
         </dialog>
-        <script defer src="/assets/js/core-search.js"></script>
+        <script defer src="/assets/js/core-search.js?v=<?= $panelAssetVersion ?>"></script>
         <main id="main-content" tabindex="-1" class="flex-1 p-3 sm:p-8 space-y-6 max-w-7xl w-full mx-auto">
 
             <?php if (!empty($displaySuccess)): ?>

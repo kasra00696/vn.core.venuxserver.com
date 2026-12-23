@@ -616,6 +616,12 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         }
         await page.setViewportSize({width:360,height:520});
         await check('control/index.php');
+        const panelAssets = await page.locator('link[rel="stylesheet"],script[src]').evaluateAll(elements =>
+            elements.map(element => new URL(element.href || element.src)).filter(url =>
+                /\/(tailwind\.css|style\.css|core-ui\.css|core-search\.js|app\.js)$/.test(url.pathname))
+                .map(url => url.searchParams.get('v')));
+        assert.equal(panelAssets.length,5);
+        assert.ok(panelAssets[0] && panelAssets.every(version => version === panelAssets[0]));
         const sidebar = page.getByRole('complementary',{name:'سایدبار پنل مدیریت'});
         await sidebar.getByRole('link',{name:'کاربران',exact:true}).waitFor();
         const mobileSidebar = await sidebar.boundingBox();
@@ -647,6 +653,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await page.setViewportSize({width:1366,height:844});
         await drawer.waitFor({state:'hidden'});
         await page.waitForFunction(() => document.getElementById('btnSidebarToggle').getAttribute('aria-expanded') === 'false');
+        assert.equal(await menuToggle.isVisible(),false);
         await sidebar.getByRole('link',{name:'تطبیق مالی',exact:true}).waitFor();
         assert.ok((await sidebar.boundingBox()).width > mobileSidebar.width);
         await page.keyboard.press('Control+k');
