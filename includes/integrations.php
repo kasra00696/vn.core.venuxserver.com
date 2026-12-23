@@ -18,6 +18,15 @@ function integrationClients(): array
     return $clients;
 }
 
+function paymentIntegrationClient(string $id): array
+{
+    $client = integrationClients()[$id] ?? [];
+    if ($id === 'vnserver') {
+        $client['payment_callbacks'][] = 'https://new.venuxserver.com/order/callback';
+    }
+    return $client;
+}
+
 function withVenuxBrowserClients(array $clients): array
 {
     $storage = $clients['vstorage'] ?? [];

@@ -65,7 +65,7 @@ function invoiceReturn(array $invoice, string $status): void
         integrationRedirect('/user_wallet.php', ['invoice' => $invoice['invoice_num'], 'result' => $status]);
     }
 
-    $client = integrationClients()[$invoice['client_id']] ?? [];
+    $client = paymentIntegrationClient($invoice['client_id']);
     if (integrationCallbackAllowed($client, 'payment_callbacks', $invoice['callback_url'])) {
         integrationRedirect($invoice['callback_url'], [
             'status' => $status,

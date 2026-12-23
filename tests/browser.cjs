@@ -580,6 +580,32 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         });
         await checkoutReturn(systemTopup);
         assert.equal(await checkoutBalance(),300000);
+
+        const vnserverReturn = 'https://new.venuxserver.com/order/callback';
+        const scopeProbe = await request('api/system.php?resource=wallet',404,{
+            method:'POST',headers:management,data:{action:'transaction_status',client_id:'vnserver',reference_id:'vnserver.missing'},
+        });
+        assert.equal((await scopeProbe.json()).error_code,'TRANSACTION_NOT_FOUND');
+        const vnserverPurchase = {
+            ...purchaseData,client_id:'vnserver',order_id:'vnserver-order',idempotency_key:'vnserver-purchase',return_url:vnserverReturn,
+        };
+        await shopPayment('purchase',{...vnserverPurchase,return_url:vnserverReturn+'/other'},400);
+        const vnserverOrder = await shopPayment('purchase',vnserverPurchase);
+        const orderReturn = new URL((await checkoutReturn(vnserverOrder)).headers().location);
+        assert.equal(orderReturn.origin+orderReturn.pathname,vnserverReturn);
+        assert.equal(orderReturn.searchParams.get('order_id'),vnserverPurchase.order_id);
+        assert.equal(orderReturn.searchParams.get('status'),'success');
+        assert.equal((await shopPayment('status',{client_id:'vnserver',invoice_num:vnserverOrder.invoice_num})).status,'paid');
+        assert.equal(await checkoutBalance(),300000);
+        const vnserverTopup = await shopPayment('topup',{
+            client_id:'vnserver',user_id:checkoutUserId,amount_irr:100000,idempotency_key:'vnserver-topup',return_url:vnserverReturn,
+        });
+        const fundingReturn = new URL((await checkoutReturn(vnserverTopup)).headers().location);
+        assert.equal(fundingReturn.origin+fundingReturn.pathname,vnserverReturn);
+        assert.equal(fundingReturn.searchParams.get('invoice_num'),vnserverTopup.invoice_num);
+        assert.equal(fundingReturn.searchParams.get('status'),'success');
+        assert.equal(await checkoutBalance(),400000);
+
         await check('control/invoices.php?type=wallet_topup');
         await check('control/invoice_detail.php?invoice='+topup.invoice_num);
         await page.getByText('تراکنش کیف پول',{exact:true}).waitFor();

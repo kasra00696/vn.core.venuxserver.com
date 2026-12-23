@@ -12,7 +12,7 @@ const SYSTEM_ACTIONS = [
 
 function systemClients(): array
 {
-    return ['system.admin' => []] + array_filter(integrationClients(), static fn($client, $id) =>
+    return ['system.admin' => [], 'vnserver' => paymentIntegrationClient('vnserver')] + array_filter(integrationClients(), static fn($client, $id) =>
         is_array($client) && preg_match('/^[a-z0-9_-]{1,64}$/D', (string)$id)
         && $id !== 'core_wallet' && !empty($client['key_hash']), ARRAY_FILTER_USE_BOTH);
 }
