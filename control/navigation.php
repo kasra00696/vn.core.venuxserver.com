@@ -20,7 +20,7 @@ $navGroups = [
         ['modules.php', 'modules', 'ماژول‌ها', $canManageSettings],
         ['settings.php', 'settings', 'درگاه زرین‌پال', $showGatewaySettings],
         ['password_reset_settings.php', 'key', 'بازیابی رمز عبور', $canManageSettings && VenuxModuleManager::isModuleEnabled('password_reset')],
-        ['system_keys.php', 'key', 'کلیدهای سیستم', $canAccessSystem],
+        ['system_keys.php', 'key', 'کلید مستر', $canAccessSystem],
         ['health.php', 'health', 'سلامت سیستم', $canManageSettings],
         ['account_security.php', 'key', 'امنیت حساب مدیر', true],
         ['api_docs.php', 'docs', 'مستندات API', true],

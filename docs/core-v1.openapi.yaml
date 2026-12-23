@@ -67,7 +67,7 @@ paths:
         '502': {description: Gateway could not issue payment. Retry using the same key.}
   /api/system.php:
     post:
-      summary: Use the scoped SYSTEM payment and wallet APIs
+      summary: Use the SYSTEM master key for payments, wallets, and invoices
       security: [{SystemKey: []}]
       parameters:
         - in: query
@@ -83,6 +83,7 @@ paths:
               required: [action]
               properties:
                 action: {type: string, description: "For payments: purchase, topup, status, or list."}
+                client_id: {type: string, description: "Registered service for the full master key. Defaults to system.admin."}
                 user_id: {type: integer, minimum: 1, description: Required when creating a payment}
                 order_id: {type: string, maxLength: 64, description: Required for purchases. Accepted for purchase status.}
                 invoice_num: {type: string}
@@ -96,7 +97,7 @@ paths:
       responses:
         '200': {description: Operation result, with a direct payment_url for a payable purchase or top-up}
         '401': {description: Valid SYSTEM key required}
-        '403': {description: Scope required}
+        '403': {description: Service unavailable or existing key scope required}
         '404': {description: User or payment not found}
         '409': {description: Conflicting request or ambiguous order ID}
   /api/invoices.php:

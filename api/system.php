@@ -22,7 +22,7 @@ $target = isset($payload['user_id']) ? apiPositiveInteger($payload['user_id'], '
 try {
     $pdo = getDBConnection();
     $operation = $resource . '.' . $action;
-    $systemClient = authorizeSystemRequest($pdo, $operation, $target);
+    $systemClient = authorizeSystemRequest($pdo, $operation, $target, $payload['client_id'] ?? null);
     if (in_array($operation, ['invoices.create', 'invoices.list', 'wallet.transactions'], true)) {
         if (!$target) apiError(400, 'user_id required');
         $active = $pdo->prepare("SELECT id FROM users WHERE id=? AND status='active'");

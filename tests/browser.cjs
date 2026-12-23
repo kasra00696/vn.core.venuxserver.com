@@ -443,20 +443,18 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await request('api/auth.php?action=verify_token',401,{headers:bearer});
         await request('account.php',303,{headers:keyHeaders});
 
-        console.log('Checking offline system keys');
+        console.log('Checking the SYSTEM master key');
         await check('control/system_keys.php');
         const issue = page.locator('#issue-key');
-        await issue.locator('[name=label]').fill('Integration test');
+        assert.equal(await issue.locator('[name=label],[name=days],[name=client_id],[name="scopes[]"]').count(),0);
         await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
-        for (const name of ['balance','deposit','withdraw','transaction_status','transactions']) {
-            await issue.locator('[value="wallet.'+name+'"]').check();
-        }
-        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
+        await Promise.all([page.waitForNavigation(), issue.locator('[value=create]').click()]);
         const key = await page.locator('#new-key').inputValue({timeout:3000});
+        await page.getByText('بدون انقضا',{exact:true}).waitFor();
         const sys = {Authorization:'System '+key};
         const endpoint = 'api/system.php?resource=wallet';
         await request(endpoint,400,{method:'POST',headers:{...sys,'Content-Type':'application/json'},data:'[]'});
-        await request('control/system_keys.php',403,{method:'POST',form:{revoke:'1'}});
+        await request('control/system_keys.php',403,{method:'POST',form:{action:'revoke',key_id:'1'}});
         async function systemWallet(action, status, fields = {}, headers = sys) {
             const data = {user_id:user.id, ...fields, action};
             return (await request(endpoint, status, {method:'POST', headers, data})).json();
@@ -477,22 +475,25 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await check('control/system_keys.php');
         assert.equal(await page.locator('#new-key').count(),0);
         assert.ok(!(await page.content()).includes(key));
-        const revoke = page.locator('form').filter({has:page.locator('[name=revoke]')}).first();
-        await request('control/system_keys.php',303,{method:'POST',form:{
-            csrf_token:await revoke.locator('[name=csrf_token]').inputValue(),
-            revoke:await revoke.locator('[name=revoke]').getAttribute('value'),
-        }});
-        await systemWallet('balance',401);
-        await check('control/system_keys.php');
-        await issue.locator('[name=label]').fill('Invoice management');
+        const keyId = await issue.locator('[name=key_id]').inputValue();
+        const systemForm = async (action, fields = {}) => ({
+            csrf_token:await issue.locator('[name=csrf_token]').inputValue(),
+            password:process.env.WEB_TEST_PASSWORD,
+            action,
+            ...fields,
+        });
+        await request('control/system_keys.php',409,{method:'POST',form:await systemForm('create')});
+        await request('control/system_keys.php',403,{
+            method:'POST',form:await systemForm('revoke',{key_id:keyId,password:'incorrect'}),
+        });
+        await systemWallet('balance',200);
+        await page.locator('summary').filter({hasText:'تعویض یا لغو کلید'}).click();
         await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
-        for (const scope of ['invoices.create','invoices.status','invoices.list','invoices.verify']) {
-            await issue.locator('[value="'+scope+'"]').check();
-        }
-        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
+        await Promise.all([page.waitForNavigation(), issue.locator('[value=rotate]').click()]);
+        await systemWallet('balance',401);
+        await request('control/system_keys.php',409,{method:'POST',form:await systemForm('rotate',{key_id:keyId})});
         const management = {Authorization:'System '+await page.locator('#new-key').inputValue({timeout:3000})};
-        await systemWallet('deposit',403,credit,management);
-        await systemWallet('balance',403,{},management);
+        await systemWallet('balance',200,{},management);
         async function systemInvoice(action, fields={}, code=200) {
             return (await request('api/system.php?resource=invoices',code,{
                 method:'POST',headers:management,data:{user_id:user.id,action,...fields},
@@ -510,14 +511,6 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await check('control/system_keys.php');
 
         console.log('Checking direct product checkout and wallet top-up');
-        await issue.locator('[name=label]').fill('Direct checkout');
-        await issue.locator('[name=client_id]').selectOption('testshop');
-        await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
-        for (const scope of ['payments.purchase','payments.topup','payments.status','payments.list']) {
-            await issue.locator('[value="'+scope+'"]').check();
-        }
-        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
-        const shopSystem = {Authorization:'System '+await page.locator('#new-key').inputValue()};
         const checkoutUser = await (await request('api/auth.php?action=register',201,{
             method:'POST',data:{username:'checkout'+id,email:'checkout'+id+'@example.test',password},
         })).json();
@@ -529,9 +522,9 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
             order_id:'direct-order',idempotency_key:'direct-purchase',return_url:returnUrl,
             amount_irr:100000,user_id:checkoutUserId,
         };
-        async function shopPayment(action, data, status=200, headers=shopSystem) {
+        async function shopPayment(action, data, status=200) {
             return (await request('api/system.php?resource=payments',status,{
-                method:'POST',headers,data:{action,...data},
+                method:'POST',headers:management,data:{action,client_id:'testshop',...data},
             })).json();
         }
         async function checkoutBalance() {
@@ -544,7 +537,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
             }),303);
         }
         await request(payments+'purchase',403,{method:'POST',headers:checkoutBearer,data:purchaseData});
-        await shopPayment('purchase',purchaseData,403,management);
+        await shopPayment('purchase',{...purchaseData,client_id:'unknown-site'},403);
         await shopPayment('purchase',{...purchaseData,return_url:'https://other.example.test/payment'},400);
         const directPurchase = await shopPayment('purchase',purchaseData);
         assert.equal((await shopPayment('purchase',purchaseData)).invoice_num,directPurchase.invoice_num);
@@ -591,11 +584,15 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await check('control/invoice_detail.php?invoice='+topup.invoice_num);
         await page.getByText('تراکنش کیف پول',{exact:true}).waitFor();
         await check('control/system_keys.php');
-        const checkoutRevoke = page.locator('article').filter({hasText:'Direct checkout'}).locator('form');
-        await request('control/system_keys.php',303,{method:'POST',form:{
-            csrf_token:await checkoutRevoke.locator('[name=csrf_token]').inputValue(),
-            revoke:await checkoutRevoke.locator('[name=revoke]').getAttribute('value'),
-        }});
+        await request('control/system_keys.php',303,{method:'POST',
+            form:await systemForm('revoke',{key_id:await issue.locator('[name=key_id]').inputValue()}),
+        });
+        await systemWallet('balance',401,{},management);
+        await check('control/system_keys.php');
+        await page.getByText('صادر نشده',{exact:true}).waitFor();
+        await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
+        await Promise.all([page.waitForNavigation(), issue.locator('[value=create]').click()]);
+        await page.locator('#new-key').waitFor();
 
         console.log('Checking admin pages at mobile and desktop widths');
         for (const width of [390,1366]) {

@@ -66,11 +66,35 @@ try {
     expect(str_contains($error->getMessage(), '20261221_wallet_api.sql'), 'Unexpected migration failure: '.$error->getMessage());
 }
 $upgrade->exec('UPDATE wallets SET locked_balance_irr=0 WHERE user_id=1');
+$systemKeySchema = file_get_contents(__DIR__ . '/../migrations/20261223_system_keys.sql');
+foreach (explode(';', $systemKeySchema) as $statement) {
+    if (trim($statement) !== '') $upgrade->exec($statement);
+}
+$upgrade->exec("INSERT INTO admins (id,username,email,password_hash,display_name) VALUES
+    (1,'legacy-admin','legacy-admin@example.test','fixture','Legacy admin')");
+$legacyMasterDigest = hash('sha256', 'fixture-master');
+$legacySystemKey = $upgrade->prepare("INSERT INTO core_system_keys (owner_id,label,client_id,digest,scopes,expires_at)
+    VALUES (1,?,?,?,?,NOW()+INTERVAL 1 DAY)");
+$legacySystemKey->execute(['master','system.admin',$legacyMasterDigest,'["wallet.balance"]']);
+$legacySystemKey->execute(['another','system.admin',hash('sha256', 'fixture-another'),'["invoices.list"]']);
+$upgrade->exec("INSERT INTO core_system_audit (key_id,operation,response_code) VALUES (1,'wallet.balance',200)");
+
 applyCoreMigrations($upgrade);
 expect(activeCoreUserId($upgrade, $legacyToken) === 1, 'Existing token stopped working after migration.');
 expect($upgrade->query('SELECT token FROM user_tokens')->fetchColumn() === coreTokenDigest($legacyToken), 'Legacy token was left in plaintext.');
 expect(corePendingMigrations($upgrade) === [], 'Legacy schema did not migrate.');
 expect((int)$upgrade->query('SELECT balance_irr FROM wallets WHERE user_id = 1')->fetchColumn() === 12345, 'Upgrade changed the legacy wallet.');
+$masterRows = $upgrade->query('SELECT id,digest,scopes,expires_at FROM core_system_keys WHERE active_master=1')->fetchAll();
+expect($masterRows === [['id'=>1,'digest'=>$legacyMasterDigest,'scopes'=>'["wallet.balance"]','expires_at'=>null]],
+    'Upgrade did not retain the old master secret and its existing scopes.');
+expect((int)$upgrade->query('SELECT COUNT(*) FROM core_system_keys WHERE revoked_at IS NOT NULL')->fetchColumn() === 1,
+    'Upgrade left a second active key.');
+expect((int)$upgrade->query('SELECT COUNT(*) FROM core_system_audit WHERE key_id=1')->fetchColumn() === 1,
+    'Upgrade lost legacy key audit history.');
+$upgrade->exec("DELETE FROM schema_migrations WHERE version='20261227_system_master_key.sql'");
+applyCoreMigrations($upgrade);
+expect($upgrade->query('SELECT id,digest,scopes,expires_at FROM core_system_keys WHERE active_master=1')->fetchAll() === $masterRows,
+    'Retrying the migration changed the retained master.');
 
 $input = ['username' => 'person', 'display_name' => 'Person', 'email' => 'person@example.test', 'password' => 'Test-passphrase-9!'];
 $registered = attemptClientRegister($fresh, $input, issueToken: false);

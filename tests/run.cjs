@@ -125,7 +125,7 @@ async function main() {
         // Simulate retrying the additive release after a partially recorded migration.
         run(php, [...phpArgs, '-r', `
             require 'config/database.php';
-            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql')");
+            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql','20261227_system_master_key.sql')");
         `]);
         run(php, [...phpArgs, 'scripts/migrate.php', 'deploy-sso']);
 
@@ -155,14 +155,15 @@ async function main() {
             $pdo = getDBConnection();
             $codes = $pdo->query("SELECT DISTINCT response_code FROM core_system_audit")->fetchAll(PDO::FETCH_COLUMN);
             if (!in_array(200, $codes) || !in_array(403, $codes)) throw new RuntimeException('Missing system audit events');
-            $pdo->exec("UPDATE core_system_keys SET expires_at=NOW()-INTERVAL 1 DAY WHERE revoked_at IS NULL");
-            $stmt = $pdo->prepare("UPDATE core_system_keys SET digest=? WHERE revoked_at IS NULL");
+            $active = $pdo->query("SELECT expires_at,scopes FROM core_system_keys WHERE active_master=1")->fetchAll();
+            if ($active !== [['expires_at'=>null, 'scopes'=>null]]) throw new RuntimeException('Expected one permanent full master key');
+            $stmt = $pdo->prepare("UPDATE core_system_keys SET digest=?, revoked_at=NOW() WHERE active_master=1");
             $key = 'vns_' . bin2hex(random_bytes(32));
             $stmt->execute([hash('sha256', $key)]);
             if ($stmt->rowCount() !== 1) throw new RuntimeException('Unexpected number of unrevoked keys');
             $_SERVER['HTTP_AUTHORIZATION'] = 'System ' . $key;
             register_shutdown_function(static function () {
-                if (http_response_code() !== 401) throw new RuntimeException('Expired key accepted');
+                if (http_response_code() !== 401) throw new RuntimeException('Revoked key accepted');
             });
             authorizeSystemRequest($pdo, 'invoices.list', 1);
         `], {env: webEnv, stdio: ['ignore', 'pipe', 'inherit']});

@@ -12,127 +12,180 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: frame-ancestors 'none'; form-action 'self'; base-uri 'self'");
 $pdo = getDBConnection();
-$pageTitle = 'کلیدهای سیستم · Admin API Key';
-$clients = systemClients();
+$adminId = (int)$admin['id'];
+$pageTitle = 'کلید مستر سیستم';
+$factor = coreAdminFactor($pdo, $adminId);
 $secret = null;
 $error = '';
-$escapeKey = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$action = null;
+$escape = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         exit;
     }
-    if (isset($_POST['revoke'])) {
-        $pdo->prepare('UPDATE core_system_keys SET revoked_at=NOW(), revoked_by=? WHERE id=? AND revoked_at IS NULL')
-            ->execute([$admin['id'], apiPositiveInteger($_POST['revoke'], 'key')]);
-        header('Location: system_keys.php', true, 303);
-        exit;
-    }
-    $label = is_string($_POST['label'] ?? null) ? trim($_POST['label']) : '';
-    $client = $_POST['client_id'] ?? '';
-    $days = filter_var($_POST['days'] ?? null, FILTER_VALIDATE_INT);
-    $scopes = $_POST['scopes'] ?? [];
-    if ($label === '' || mb_strlen($label) > 80 || !is_string($client) || !isset($clients[$client])
-        || !$days || $days < 1 || $days > 365 || !is_array($scopes) || !$scopes
-        || array_filter($scopes, static fn($scope) => !in_array($scope, systemScopes(), true))) {
-        $error = 'نام، سرویس، مدت اعتبار و حداقل یک مجوز معتبر را وارد کنید.';
+
+    $action = $_POST['action'] ?? null;
+    $keyId = filter_var($_POST['key_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (!in_array($action, ['create', 'rotate', 'revoke'], true) || ($action !== 'create' && !$keyId)) {
+        http_response_code(400);
+        $error = 'درخواست معتبر نیست.';
     } else {
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
         $otp = is_string($_POST['otp'] ?? null) ? $_POST['otp'] : '';
-        $check = $pdo->prepare('SELECT password_hash FROM admins WHERE id=?');
-        $check->execute([$admin['id']]);
-        $factor = coreAdminFactor($pdo, (int)$admin['id']);
-        if (!reserveCoreAttempt($pdo, 'system-create', (string)$admin['id'], 8, 600)
-            || !password_verify($password, $check->fetchColumn())
-            || ($factor && !consumeCoreAdminOtp($pdo, (int)$admin['id'], $factor, $otp))) {
+        $check = $pdo->prepare("SELECT password_hash FROM admins WHERE id=? AND role='super_admin' AND status='active'");
+        $check->execute([$adminId]);
+        $hash = $check->fetchColumn();
+        if (!reserveCoreAttempt($pdo, 'system-create', (string)$adminId, 8, 600)
+            || !$hash || !password_verify($password, $hash)
+            || ($factor && !consumeCoreAdminOtp($pdo, $adminId, $factor, $otp))) {
+            http_response_code(403);
             $error = 'تأیید مدیر ناموفق بود یا تعداد تلاش‌ها از حد مجاز گذشته است.';
         } else {
-            $secret = 'vns_' . bin2hex(random_bytes(32));
-            $pdo->prepare('INSERT INTO core_system_keys (owner_id,label,client_id,digest,scopes,expires_at)
-                VALUES (?,?,?,?,?,DATE_ADD(NOW(), INTERVAL ? DAY))')
-                ->execute([$admin['id'], $label, $client, hash('sha256', $secret), json_encode(array_values(array_unique($scopes))), $days]);
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            try {
+                $secret = changeSystemMasterKey($pdo, $adminId, $action, $keyId ?: null);
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                if ($action === 'revoke') {
+                    header('Location: system_keys.php', true, 303);
+                    exit;
+                }
+            } catch (DomainException) {
+                http_response_code(409);
+                $error = 'وضعیت کلید تغییر کرده است. وضعیت فعلی را در همین صفحه بررسی کنید.';
+            } catch (Throwable $failure) {
+                coreIncident($pdo, 'control.system-master', $failure);
+                http_response_code(503);
+                $error = 'ذخیرهٔ تغییرات ممکن نبود. دوباره تلاش کنید.';
+            }
         }
     }
 }
-$keys = $pdo->query("SELECT k.id,k.label,k.client_id,k.expires_at,k.last_used_at,k.revoked_at,k.scopes,
-    k.expires_at<=NOW() expired, a.username, a.role, a.status FROM core_system_keys k
-    LEFT JOIN admins a ON a.id=k.owner_id ORDER BY k.id DESC")->fetchAll();
+$master = $pdo->query("SELECT k.id,k.client_id,k.scopes,k.last_used_at,
+    a.role,a.status FROM core_system_keys k LEFT JOIN admins a ON a.id=k.owner_id
+    WHERE k.active_master=1")->fetch();
+$isUsable = $master && $master['role'] === 'super_admin' && $master['status'] === 'active'
+    && isset(systemClients()[$master['client_id']]);
 $events = $pdo->query('SELECT key_id,operation,user_id,response_code,created_at FROM core_system_audit ORDER BY id DESC LIMIT 30')->fetchAll();
 require __DIR__ . '/layout_header.php';
 ?>
-<section class="space-y-5 text-sm">
-    <h1 class="text-xl font-bold">مدیریت کلیدهای سیستم</h1>
-    <?php if ($error): ?><p role="alert" class="text-red-600"><?= $escapeKey($error) ?></p><?php endif; ?>
-    <?php if ($secret): ?>
-    <div class="rounded-2xl p-4 border border-emerald-500 space-y-3">
-        <strong>کلید ساخته شد. همین حالا آن را در محل امن ذخیره کنید. فقط یک‌بار نمایش داده می‌شود.</strong>
-        <input id="new-key" dir="ltr" aria-label="کلید جدید" readonly class="w-full p-3 font-mono bg-[var(--bg-surface)]" value="<?= $escapeKey($secret) ?>" onclick="this.select()">
-    </div>
+<div class="mx-auto max-w-4xl space-y-4">
+    <?php if ($error): ?>
+        <p role="alert" class="vn-warning rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-sm"><?= $escape($error) ?></p>
     <?php endif; ?>
-    <form method="post" id="issue-key" class="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
-        <input type="hidden" name="csrf_token" value="<?= $escapeKey($csrfToken) ?>">
-        <h2 class="font-bold">ساخت کلید جدید</h2>
-        <div class="grid gap-4 md:grid-cols-3">
-            <label>نام کلید<input required name="label" maxlength="80" class="w-full p-2 rounded-xl border bg-[var(--bg-surface)]"></label>
-            <label>سرویس<select name="client_id" class="w-full p-2 rounded-xl border bg-[var(--bg-surface)]" dir="ltr">
-                <?php foreach ($clients as $id => $settings): ?><option><?= $escapeKey($id) ?></option><?php endforeach; ?>
-            </select></label>
-            <label>اعتبار به روز<input name="days" type="number" min="1" max="365" required value="30" class="w-full p-2 rounded-xl border bg-[var(--bg-surface)]"></label>
+
+    <?php if ($secret !== null): ?>
+        <section class="rounded-2xl border border-[var(--vn-action)] bg-[var(--bg-card)] p-4 sm:p-5" aria-labelledby="issued-key-title">
+            <h2 id="issued-key-title" class="mb-1 font-extrabold">کلید مستر آماده است</h2>
+            <p class="mb-3 text-sm text-[var(--text-secondary)]">کلید فقط همین یک‌بار نمایش داده می‌شود. آن را در مخزن امن اسرار سرور ذخیره کنید.</p>
+            <div class="flex flex-wrap gap-2 sm:flex-nowrap">
+                <input id="new-key" dir="ltr" aria-label="کلید مستر جدید" readonly spellcheck="false"
+                       class="vn-field min-w-0 flex-1 font-mono text-sm" value="<?= $escape($secret) ?>">
+                <button type="button" class="vn-panel-icon px-3 text-sm font-bold" aria-label="کپی کلید مستر"
+                        onclick="copyToClipboard(document.getElementById('new-key').value, this)">کپی کلید</button>
+            </div>
+        </section>
+    <?php endif; ?>
+
+    <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5" aria-labelledby="master-status">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="master-status" class="text-lg font-extrabold">وضعیت کلید مستر</h2>
+            <span class="rounded-full bg-[var(--bg-surface)] px-3 py-1 text-sm font-bold <?= $isUsable ? 'text-[var(--vn-action)]' : 'text-[var(--text-secondary)]' ?>">
+                <?= $master ? ($isUsable ? 'فعال' : 'غیرفعال') : 'صادر نشده' ?>
+            </span>
         </div>
-        <p>مجوزهای واریز و برداشت روی همهٔ کیف پول‌های فعال عمل می‌کنند. کلید را فقط روی سرور نگه دارید.</p>
-        <p>برای کارهای داخلی از system.admin استفاده کنید. با انتخاب یک سرویس، رسیدها، فاکتورها و شناسه‌های تکراری همان سرویس مبنا قرار می‌گیرند. مجوزهای کلید را جداگانه انتخاب کنید.</p>
-        <?php foreach (SYSTEM_ACTIONS as $group => $actions): ?>
-        <fieldset class="flex flex-wrap gap-4 p-3 rounded-xl border border-[var(--border-subtle)]" dir="ltr">
-            <legend class="font-bold"><?= $escapeKey($group) ?></legend>
-            <?php foreach ($actions as $action): ?>
-            <label><input type="checkbox" name="scopes[]" value="<?= $group . '.' . $action ?>"> <?= $action ?></label>
-            <?php endforeach; ?>
-        </fieldset>
-        <?php endforeach; ?>
-        <div class="grid gap-4 md:grid-cols-2">
-            <label>رمز فعلی مدیر<input name="password" type="password" required autocomplete="current-password" class="w-full p-2 rounded-xl border bg-[var(--bg-surface)]"></label>
-            <?php if (coreAdminFactor($pdo, (int)$admin['id'])): ?>
-            <label>کد دومرحله‌ای<input name="otp" required autocomplete="one-time-code" class="w-full p-2 rounded-xl border bg-[var(--bg-surface)]"></label>
+        <?php if ($master): ?>
+            <dl class="my-4 grid gap-2 text-sm sm:grid-cols-3">
+                <div class="rounded-xl bg-[var(--bg-surface)] p-3">
+                    <dt class="text-[var(--text-secondary)]">شناسه</dt>
+                    <dd class="font-bold"><bdi>#<?= (int)$master['id'] ?></bdi></dd>
+                </div>
+                <div class="rounded-xl bg-[var(--bg-surface)] p-3">
+                    <dt class="text-[var(--text-secondary)]">اعتبار</dt>
+                    <dd class="font-bold">بدون انقضا</dd>
+                </div>
+                <div class="rounded-xl bg-[var(--bg-surface)] p-3">
+                    <dt class="text-[var(--text-secondary)]">آخرین استفاده</dt>
+                    <dd class="font-bold"><bdi><?= $escape($master['last_used_at'] ?? 'هنوز استفاده نشده') ?></bdi></dd>
+                </div>
+            </dl>
+            <?php if ($master['scopes'] !== null): ?>
+                <p class="text-sm text-[var(--text-secondary)]">کلید قبلی با دسترسی‌های فعلی حفظ شده است. برای دسترسی کامل مستر، کلید را تعویض کنید.</p>
             <?php endif; ?>
-        </div>
-        <button class="p-3 rounded-xl bg-[var(--accent-vivid)] text-white font-bold">ایجاد کلید</button>
-    </form>
-    <details class="p-4 rounded-2xl border border-[var(--border-subtle)]">
-        <summary class="cursor-pointer font-bold">نمونهٔ استعلام موجودی</summary>
-        <pre dir="ltr" class="overflow-x-auto text-xs p-3">POST /api/system.php?resource=wallet
+        <?php else: ?>
+            <p class="mt-2 text-sm text-[var(--text-secondary)]">یک کلید دائمی برای عملیات کیف پول، فاکتور و پرداخت صادر کنید.</p>
+        <?php endif; ?>
+
+        <details class="mt-4 border-t border-[var(--border-subtle)] pt-3" <?= !$master || $error ? 'open' : '' ?>>
+            <summary class="cursor-pointer rounded-lg py-2 text-sm font-bold"><?= $master ? 'تعویض یا لغو کلید' : 'ایجاد کلید مستر' ?></summary>
+            <?php if ($master): ?>
+                <p class="mb-3 text-sm text-[var(--text-secondary)]">تعویض، کلید فعلی را بلافاصله لغو می‌کند. پس از تعویض، کلید جدید را در سرویس‌های خود جایگزین کنید.</p>
+            <?php endif; ?>
+            <form method="post" id="issue-key" class="space-y-3">
+                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                <?php if ($master): ?><input type="hidden" name="key_id" value="<?= (int)$master['id'] ?>"><?php endif; ?>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <label class="block space-y-1 text-sm font-semibold">
+                        <span class="block">رمز فعلی مدیر</span>
+                        <input class="vn-field block" dir="ltr" name="password" type="password" required autocomplete="current-password">
+                    </label>
+                    <?php if ($factor): ?>
+                        <label class="block space-y-1 text-sm font-semibold">
+                            <span class="block">کد دومرحله‌ای</span>
+                            <input class="vn-field block" dir="ltr" name="otp" required inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+                        </label>
+                    <?php endif; ?>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button class="vn-action sm:w-auto" type="submit" name="action" value="<?= $master ? 'rotate' : 'create' ?>"><?= $master ? 'تعویض کلید' : 'ایجاد کلید مستر' ?></button>
+                    <?php if ($master): ?>
+                        <button class="vn-action vn-action-danger sm:w-auto" type="submit" name="action" value="revoke"
+                                onclick="return confirm('کلید مستر فوراً لغو شود؟')">لغو کلید</button>
+                    <?php endif; ?>
+                </div>
+            </form>
+        </details>
+    </section>
+
+    <details class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5">
+        <summary class="cursor-pointer rounded-lg py-1 font-bold">نمونهٔ استفاده در API</summary>
+        <pre dir="ltr" class="mt-3 overflow-x-auto rounded-xl bg-[var(--bg-surface)] p-3 text-xs">POST /api/system.php?resource=wallet
 Authorization: System &lt;key&gt;
 Content-Type: application/json
 
 {"action":"balance","user_id":125}</pre>
     </details>
-    <h2 class="font-bold">کلیدهای صادرشده</h2>
-    <?php if (!$keys): ?><p>هنوز کلیدی صادر نشده است.</p><?php endif; ?>
-    <?php foreach ($keys as $key):
-        $state = $key['revoked_at'] ? 'لغوشده' : ($key['expired'] ? 'منقضی' : 'فعال');
-        if ($state === 'فعال' && ($key['role'] !== 'super_admin' || $key['status'] !== 'active' || !isset($clients[$key['client_id']]))) $state = 'غیرفعال';
-    ?>
-    <article class="p-4 rounded-2xl border border-[var(--border-subtle)] space-y-2">
-        <strong>#<?= $key['id'] ?> · <?= $escapeKey($key['label']) ?> · <?= $state ?></strong>
-        <p><?= $escapeKey($key['username']) ?> · <?= $escapeKey($key['client_id']) ?> · انقضا <?= $key['expires_at'] ?> · آخرین استفاده <?= $key['last_used_at'] ?? '—' ?></p>
-        <p dir="ltr" class="text-xs break-all"><?= $escapeKey(implode(', ', json_decode($key['scopes'], true))) ?></p>
-        <?php if (!$key['revoked_at'] && !$key['expired']): ?>
-        <form method="post" onsubmit="return confirm('این کلید فوراً لغو شود؟')">
-            <input type="hidden" name="csrf_token" value="<?= $escapeKey($csrfToken) ?>">
-            <button class="text-red-600 font-bold" name="revoke" value="<?= $key['id'] ?>">لغو کلید</button>
-        </form>
+
+    <details class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5">
+        <summary class="cursor-pointer rounded-lg py-1 font-bold">آخرین درخواست‌ها</summary>
+        <?php if ($events): ?>
+            <div class="mt-3 overflow-x-auto" tabindex="0" role="region" aria-label="جدول آخرین درخواست‌ها">
+                <table class="w-full whitespace-nowrap text-start text-xs">
+                    <thead>
+                        <tr class="text-[var(--text-secondary)]">
+                            <th scope="col" class="p-2 text-start">زمان</th>
+                            <th scope="col" class="p-2 text-start">کلید</th>
+                            <th scope="col" class="p-2 text-start">عملیات</th>
+                            <th scope="col" class="p-2 text-start">کاربر</th>
+                            <th scope="col" class="p-2 text-start">HTTP</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--border-subtle)]">
+                        <?php foreach ($events as $event): ?>
+                            <tr>
+                                <td class="p-2"><bdi><?= $escape($event['created_at']) ?></bdi></td>
+                                <td class="p-2"><?= (int)$event['key_id'] ?></td>
+                                <td class="p-2"><bdi><?= $escape($event['operation']) ?></bdi></td>
+                                <td class="p-2"><?= $escape($event['user_id'] ?? '—') ?></td>
+                                <td class="p-2"><?= $escape($event['response_code'] ?? '—') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p class="mt-2 text-sm text-[var(--text-secondary)]">هنوز درخواستی ثبت نشده است.</p>
         <?php endif; ?>
-    </article>
-    <?php endforeach; ?>
-    <h2 class="font-bold">آخرین درخواست‌ها</h2>
-    <div class="overflow-x-auto">
-        <table class="w-full text-xs whitespace-nowrap">
-            <thead><tr><th>زمان</th><th>کلید</th><th>عملیات</th><th>کاربر درخواستی</th><th>HTTP</th></tr></thead>
-            <tbody><?php foreach ($events as $event): ?>
-                <tr class="text-center"><td class="p-2"><?= $event['created_at'] ?></td><td><?= $event['key_id'] ?></td><td><?= $escapeKey($event['operation']) ?></td><td><?= $event['user_id'] ?? '—' ?></td><td><?= $event['response_code'] ?? '—' ?></td></tr>
-            <?php endforeach; ?></tbody>
-        </table>
-    </div>
-</section>
+    </details>
+</div>
 <?php require __DIR__ . '/layout_footer.php'; ?>
