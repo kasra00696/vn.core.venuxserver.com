@@ -42,7 +42,7 @@ $navGroups = [
         }
         ?>
         <?php if ($groupLabel !== ''): ?>
-            <details class="border-t border-[var(--border-subtle)] pt-2" <?= $groupIsCurrent ? 'open' : '' ?>>
+            <details class="vn-nav-group border-t border-[var(--border-subtle)] pt-2" <?= ($persistentNav || $groupIsCurrent) ? 'open' : '' ?>>
                 <summary class="cursor-pointer rounded-xl px-3 py-3 hover:bg-[var(--bg-surface)]"><?= $groupLabel ?></summary>
         <?php endif; ?>
         <ul class="space-y-1">
@@ -54,9 +54,10 @@ $navGroups = [
                 ?>
                 <li>
                     <a href="<?= $url ?>" <?= $isCurrent ? 'aria-current="page"' : ($inCurrentSection ? 'aria-current="location"' : '') ?>
-                       class="flex items-center gap-3 rounded-xl px-3 py-3 <?= $inCurrentSection ? 'bg-[var(--bg-surface)] font-extrabold text-[var(--vn-action)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]' ?>">
+                       <?= $persistentNav ? 'title="' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '"' : '' ?>
+                       class="vn-nav-link flex items-center gap-3 rounded-xl px-3 py-3 <?= $inCurrentSection ? 'bg-[var(--bg-surface)] font-extrabold text-[var(--vn-action)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]' ?>">
                         <span class="shrink-0" aria-hidden="true"><?= getVenuxNavSvg($icon) ?></span>
-                        <span><?= $label ?></span>
+                        <span class="vn-nav-label"><?= $label ?></span>
                     </a>
                 </li>
             <?php endforeach; ?>

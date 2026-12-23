@@ -190,7 +190,7 @@ function getVenuxNavSvg($key) {
     </style>
     <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
-<body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-hidden">
+<body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-clip">
     <a class="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
 
     <dialog id="sideDrawer" aria-labelledby="drawer-title">
@@ -202,22 +202,23 @@ function getVenuxNavSvg($key) {
                 </button>
             </form>
         </div>
-        <?php require __DIR__.'/navigation.php'; ?>
+        <?php $persistentNav = false; require __DIR__.'/navigation.php'; ?>
     </dialog>
 
-    <aside class="hidden lg:block sticky top-0 h-screen w-60 shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-        <p class="mb-4 px-3 py-2 text-base font-extrabold"><bdi>Venux Core</bdi></p>
-        <?php require __DIR__.'/navigation.php'; ?>
+    <aside class="vn-admin-sidebar" aria-label="سایدبار پنل مدیریت">
+        <div class="vn-sidebar-brand">
+            <span class="vn-sidebar-mark" aria-hidden="true">VX</span>
+            <bdi class="vn-sidebar-name">Venux Core</bdi>
+        </div>
+        <button type="button" id="btnSidebarToggle" aria-expanded="false" aria-controls="sideDrawer" aria-haspopup="dialog" class="vn-panel-icon" aria-label="باز کردن منوی کامل">
+            <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+        </button>
+        <?php $persistentNav = true; require __DIR__.'/navigation.php'; ?>
     </aside>
 
     <div class="flex min-w-0 flex-1 flex-col">
-        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2 sm:px-8">
-            <div class="flex min-w-0 items-center gap-2">
-                <button type="button" id="btnSidebarToggle" aria-expanded="false" aria-controls="sideDrawer" aria-haspopup="dialog" class="vn-panel-icon lg:hidden" aria-label="باز کردن منو">
-                    <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
-                </button>
-                <h1 class="text-base font-extrabold sm:text-lg"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت', ENT_QUOTES, 'UTF-8'); ?></h1>
-            </div>
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 sm:px-8">
+            <h1 class="min-w-0 break-words text-base font-extrabold sm:text-lg"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت', ENT_QUOTES, 'UTF-8'); ?></h1>
 
             <div class="flex items-center gap-2">
                 <button id="vn-search-open" hidden type="button" aria-label="جست‌وجو در پنل" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">جست‌وجو <kbd>Ctrl K</kbd></button>
@@ -242,7 +243,7 @@ function getVenuxNavSvg($key) {
             <ul></ul>
         </dialog>
         <script defer src="/assets/js/core-search.js"></script>
-        <main id="main-content" tabindex="-1" class="flex-1 p-4 sm:p-8 space-y-6 max-w-7xl w-full mx-auto">
+        <main id="main-content" tabindex="-1" class="flex-1 p-3 sm:p-8 space-y-6 max-w-7xl w-full mx-auto">
 
             <?php if (!empty($displaySuccess)): ?>
                 <div class="flex items-center gap-3 p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 text-xs font-bold shadow-sm">
