@@ -5,6 +5,8 @@
     trigger.hidden = false;
     const field = dialog.querySelector('input');
     const list = dialog.querySelector('ul');
+    const status = dialog.querySelector('[role="status"]');
+    const drawer = document.getElementById('sideDrawer');
     const pages = Array.from(document.querySelectorAll('#sideDrawer nav a[href]'), link => ({
         label: link.textContent.trim(), url: link.getAttribute('href')
     }));
@@ -28,7 +30,7 @@
             item.append(link);
             list.append(item);
         }
-        if (!results.length) list.textContent = 'نتیجه‌ای پیدا نشد.';
+        status.textContent = results.length ? '' : 'نتیجه‌ای پیدا نشد.';
     }
 
     function open() {
@@ -44,7 +46,7 @@
         if (event.key === 'ArrowDown') list.querySelector('a')?.focus();
     });
     document.addEventListener('keydown', event => {
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !drawer?.open) {
             event.preventDefault();
             if (!dialog.open) open();
         }

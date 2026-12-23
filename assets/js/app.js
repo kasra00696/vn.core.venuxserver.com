@@ -75,71 +75,28 @@ function updateThemeToggleUI(theme) {
 }
 
 // ۲. مدیریت منوی کشویی موبایل (Off-Canvas Drawer RTL)
-let isDrawerToggling = false;
-
-function openAdminDrawer() {
-    const drawer = document.getElementById('sideDrawer') || document.querySelector('.admin-sidebar');
-    const backdrop = document.getElementById('drawerBackdrop') || document.getElementById('sidebarBackdrop');
-    if (!drawer) return;
-
-    if (backdrop) {
-        backdrop.classList.remove('hidden');
-        // فورس ریفلو جهت اعمال انیمیشن نرم اپاسیتی
-        void backdrop.offsetWidth;
-        backdrop.classList.remove('opacity-0');
-        backdrop.classList.add('opacity-100');
-    }
-
-    drawer.classList.remove('translate-x-full');
-    drawer.classList.add('translate-x-0', 'active');
-    drawer.inert = false;
-    document.getElementById('btnSidebarToggle')?.setAttribute('aria-expanded', 'true');
-    document.getElementById('sidebarCloseBtn')?.focus();
-    document.body.style.overflow = 'hidden';
-}
-
-function closeAdminDrawer() {
-    const drawer = document.getElementById('sideDrawer') || document.querySelector('.admin-sidebar');
-    const backdrop = document.getElementById('drawerBackdrop') || document.getElementById('sidebarBackdrop');
-    if (!drawer) return;
-
-    drawer.classList.remove('translate-x-0', 'active');
-    drawer.classList.add('translate-x-full');
-    drawer.inert = true;
+function initAdminDrawer() {
+    const drawer = document.getElementById('sideDrawer');
     const toggle = document.getElementById('btnSidebarToggle');
-    toggle?.setAttribute('aria-expanded', 'false');
-    toggle?.focus();
+    if (!drawer || !toggle) return;
 
-    if (backdrop) {
-        backdrop.classList.remove('opacity-100');
-        backdrop.classList.add('opacity-0');
-        setTimeout(() => {
-            if (drawer.classList.contains('translate-x-full')) {
-                backdrop.classList.add('hidden');
-            }
-        }, 300);
-    }
-    document.body.style.overflow = '';
-}
-
-function toggleAdminDrawer() {
-    if (isDrawerToggling) return;
-    isDrawerToggling = true;
-    setTimeout(() => { isDrawerToggling = false; }, 250);
-
-    const drawer = document.getElementById('sideDrawer') || document.querySelector('.admin-sidebar');
-    if (!drawer) return;
-
-    const isOpen = drawer.classList.contains('translate-x-0') || drawer.classList.contains('active');
-    if (isOpen) {
-        closeAdminDrawer();
-    } else {
-        openAdminDrawer();
-    }
-}
-
-function toggleUserDrawer() {
-    toggleAdminDrawer();
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    toggle.addEventListener('click', () => {
+        drawer.showModal();
+        toggle.setAttribute('aria-expanded', 'true');
+    });
+    drawer.addEventListener('close', () => {
+        toggle.setAttribute('aria-expanded', 'false');
+        if (desktop.matches) document.getElementById('main-content')?.focus();
+    });
+    drawer.addEventListener('click', event => {
+        if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) {
+            drawer.close();
+        }
+    });
+    desktop.addEventListener('change', event => {
+        if (event.matches && drawer.open) drawer.close();
+    });
 }
 
 // ۳. مدیریت مودال‌ها
@@ -191,48 +148,14 @@ function showCopyFeedback(element) {
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
 
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    desktop.addEventListener('change', (event) => {
-        if (event.matches && document.getElementById('sideDrawer')?.classList.contains('active')) {
-            closeAdminDrawer();
-        }
-    });
+    initAdminDrawer();
 
-    // بستن با Escape
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            if (document.querySelector('dialog[open]')) return;
-            const drawer = document.getElementById('sideDrawer') || document.querySelector('.admin-sidebar.active');
-            if (drawer && (drawer.classList.contains('active') || drawer.classList.contains('translate-x-0'))) {
-                closeAdminDrawer();
-            }
-            document.body.style.overflow = '';
-        }
-    });
-
-    // مدیریت متمرکز کلیک‌ها با Event Delegation (جلوگیری از اتصال تکراری و تداخل)
     document.addEventListener('click', (e) => {
         // تغییر تم
         const themeBtn = e.target.closest('.btn-theme-toggle');
         if (themeBtn) {
             e.preventDefault();
             toggleTheme();
-            return;
-        }
-
-        // دکمه باز کردن دراور موبایل
-        const toggleBtn = e.target.closest('#btnSidebarToggle, [data-drawer-toggle]');
-        if (toggleBtn) {
-            e.preventDefault();
-            toggleAdminDrawer();
-            return;
-        }
-
-        // دکمه بستن دراور موبایل یا کلیک روی بک‌دراپ
-        const closeBtn = e.target.closest('#sidebarCloseBtn, [data-drawer-close], #drawerBackdrop');
-        if (closeBtn) {
-            e.preventDefault();
-            closeAdminDrawer();
             return;
         }
 

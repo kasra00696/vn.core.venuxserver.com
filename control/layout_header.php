@@ -1,10 +1,4 @@
 <?php
-/**
- * Venux Core v2.6 - Control Panel Shared Header & Sidebar
- * سازگار ۱۰۰٪ با سیستم طراحی فراگیر ونوکس (Venux Universal Design System v2.6)
- * بدون ایموجی متنی، پالت دوگانه کرمی و دارک سرمه‌ای، معماری واکنش‌گرا Mobile-First
- */
-
 if (!defined('VENUX_CORE')) {
     define('VENUX_CORE', true);
 }
@@ -144,8 +138,6 @@ function getVenuxNavSvg($key) {
     <link rel="stylesheet" href="../assets/css/style.css">
     
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap');
-        
         * {
             font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
@@ -195,179 +187,58 @@ function getVenuxNavSvg($key) {
             --gold-text: #F8FAFC;
         }
 
-        .apple-glass {
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
-        }
     </style>
     <link rel="stylesheet" href="/assets/css/core-ui.css">
 </head>
 <body data-theme="<?= $savedThemeCookie; ?>" class="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] antialiased flex w-full relative overflow-x-hidden">
     <a class="skip-to-content" href="#main-content">رفتن به محتوای اصلی</a>
 
-    <!-- ===================================================================== -->
-    <!-- ۱. منوی کشویی روان موبایل (Off-Canvas Drawer RTL)                       -->
-    <!-- ===================================================================== -->
-    <div id="drawerBackdrop" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 hidden transition-opacity duration-300 opacity-0 cursor-pointer"></div>
-
-    <aside id="sideDrawer" inert class="fixed top-0 right-0 h-full w-72 max-w-[85vw] bg-[var(--bg-card)] border-l border-[var(--border-subtle)] z-50 transform translate-x-full transition-transform duration-300 ease-out p-5 flex flex-col justify-between shadow-2xl overflow-y-auto">
-        <div class="space-y-6">
-            
-            <!-- هدر برند در دراور -->
-            <div class="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-8 h-8 rounded-xl bg-[var(--accent-vivid)] text-white flex items-center justify-center font-black text-xs shadow-sm">
-                        VX
-                    </div>
-                    <div>
-                        <span class="font-bold text-sm block">Venux</span>
-                        <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core <bdi><?= htmlspecialchars(substr(coreReleaseId(),0,8)) ?></bdi></span>
-                    </div>
-                </div>
-                <button type="button" id="sidebarCloseBtn" class="w-8 h-8 rounded-xl border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" aria-label="بستن منو">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
-                </button>
-            </div>
-
-            <!-- منوهای اصلی -->
-            <?php require __DIR__.'/navigation.php'; ?>
-        </div>
-
-        <!-- فوتر دراور موبایل -->
-        <div class="pt-4 border-t border-[var(--border-subtle)] space-y-3">
-            <div class="p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-8 h-8 rounded-xl bg-slate-900 text-white font-bold flex items-center justify-center text-xs">
-                        <?= htmlspecialchars(mb_substr($currentAdmin['display_name'] ?? $currentAdmin['username'], 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
-                    </div>
-                    <div>
-                        <span class="text-xs font-bold block leading-none text-[var(--text-primary)]"><?= htmlspecialchars($currentAdmin['display_name'] ?? $currentAdmin['username'], ENT_QUOTES, 'UTF-8'); ?></span>
-                        <span class="text-[9px] text-[var(--text-muted)]"><?= htmlspecialchars(strtoupper($currentAdmin['role']), ENT_QUOTES, 'UTF-8'); ?></span>
-                    </div>
-                </div>
-                <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs" title="تغییر تم" aria-label="تغییر تم">
-                    <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
-                </button>
-            </div>
-
-            <form method="post" action="../logout.php">
-                <input type="hidden" name="csrf_token" value="<?= $csrfToken; ?>">
-                <button type="submit" aria-label="خروج از پنل" class="flex items-center justify-center gap-2 p-2.5 rounded-xl text-red-500 hover:bg-red-500/10 text-xs font-bold transition-colors">
-                    <?= getVenuxNavSvg('logout'); ?>
-                    <span>خروج از پنل</span>
+    <dialog id="sideDrawer" aria-labelledby="drawer-title">
+        <div class="mb-4 flex items-center justify-between gap-3">
+            <h2 id="drawer-title" class="font-bold">منوی مدیریت</h2>
+            <form method="dialog">
+                <button type="submit" class="vn-panel-icon" aria-label="بستن منو" autofocus>
+                    <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
                 </button>
             </form>
         </div>
+        <?php require __DIR__.'/navigation.php'; ?>
+    </dialog>
+
+    <aside class="hidden lg:block sticky top-0 h-screen w-60 shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+        <p class="mb-4 px-3 py-2 text-base font-extrabold"><bdi>Venux Core</bdi></p>
+        <?php require __DIR__.'/navigation.php'; ?>
     </aside>
 
-    <!-- ===================================================================== -->
-    <!-- ۲. سایدبار ثابت دسکتاپ (Fixed Sidebar w-64)                             -->
-    <!-- ===================================================================== -->
-    <aside class="hidden lg:flex flex-col justify-between w-64 shrink-0 h-screen sticky top-0 border-l border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 select-none overflow-y-auto z-30">
-        <div class="space-y-6">
-            
-            <!-- لوگو و برند ونوکس -->
-            <div class="flex items-center gap-3 pb-4 border-b border-[var(--border-subtle)]">
-                <div class="w-9 h-9 rounded-2xl bg-[var(--accent-primary)] text-white flex items-center justify-center font-black text-sm shadow-sm">
-                    VX
-                </div>
-                <div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="font-extrabold text-sm block leading-tight">Venux</span>
-                        <span class="w-2 h-2 rounded-full bg-[var(--status-live)] animate-pulse" title="هسته آنلاین است"></span>
-                    </div>
-                    <span class="text-[10px] text-[var(--text-muted)] font-mono">Venux Core <bdi><?= htmlspecialchars(substr(coreReleaseId(),0,8)) ?></bdi></span>
-                </div>
-            </div>
-
-            <?php require __DIR__.'/navigation.php'; ?>
-
-        </div>
-
-        <!-- پروفایل ادمین در پایین سایدبار -->
-        <div class="p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-xl bg-slate-900 text-white font-bold flex items-center justify-center text-xs">
-                    <?= htmlspecialchars(mb_substr($currentAdmin['display_name'] ?? $currentAdmin['username'], 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
-                </div>
-                <div>
-                    <span class="text-xs font-bold block leading-none text-[var(--text-primary)]"><?= htmlspecialchars($currentAdmin['display_name'] ?? $currentAdmin['username'], ENT_QUOTES, 'UTF-8'); ?></span>
-                    <span class="text-[9px] text-[var(--text-muted)] font-mono"><?= htmlspecialchars(strtoupper($currentAdmin['role']), ENT_QUOTES, 'UTF-8'); ?></span>
-                </div>
-            </div>
-            
-            <!-- دکمه تک‌آیکونی تغییر تم بدون متن -->
-            <button type="button" class="btn-theme-toggle w-8 h-8 rounded-lg border border-[var(--border-subtle)] flex items-center justify-center text-xs hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="تغییر تم">
-                <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
-            </button>
-        </div>
-    </aside>
-
-    <!-- ===================================================================== -->
-    <!-- ۳. فضای کاری اصلی (Main Workspace & Topbar)                            -->
-    <!-- ===================================================================== -->
-    <div class="flex-1 flex flex-col min-w-0">
-        
-        <!-- تاپ‌بار مدرن و شیشه‌ای -->
-        <header class="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] apple-glass px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
-            
-            <!-- سمت راست: دکمه همبرگری موبایل و عنوان صفحه -->
-            <div class="flex items-center gap-3">
-                <button type="button" id="btnSidebarToggle" aria-expanded="false" aria-controls="sideDrawer" class="lg:hidden w-10 h-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shrink-0 shadow-sm hover:scale-105 active:scale-95 transition-transform" aria-label="باز کردن منو">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+    <div class="flex min-w-0 flex-1 flex-col">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2 sm:px-8">
+            <div class="flex min-w-0 items-center gap-2">
+                <button type="button" id="btnSidebarToggle" aria-expanded="false" aria-controls="sideDrawer" aria-haspopup="dialog" class="vn-panel-icon lg:hidden" aria-label="باز کردن منو">
+                    <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
                 </button>
-                <div>
-                    <h1 class="text-base sm:text-lg font-black text-[var(--text-primary)] leading-tight"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت مرکزی', ENT_QUOTES, 'UTF-8'); ?></h1>
-                    <span class="text-[11px] text-[var(--text-muted)] hidden sm:block">سامانه مدیریت اکوسیستم متمرکز ونوکس سرور</span>
-                </div>
+                <h1 class="text-base font-extrabold sm:text-lg"><?= htmlspecialchars($pageTitle ?? 'پنل مدیریت', ENT_QUOTES, 'UTF-8'); ?></h1>
             </div>
 
-            <!-- سمت چپ: اکشن‌ها، تغییر تم و دکمه خروج -->
-            <div class="flex items-center gap-2 sm:gap-3">
-                
-                <button id="vn-search-open" hidden type="button" aria-label="جست‌وجوی سراسری" aria-keyshortcuts="Control+k Meta+k">جست‌وجو <kbd>Ctrl K</kbd></button>
-                <!-- پایش وضعیت بلادرنگ -->
-                <?php if ($canManageSettings): ?>
-                <?php
-                try {
-                    $heartbeat = $pdo->query("SELECT outcome='ok' AND started_at>NOW()-INTERVAL 15 MINUTE AND release_id=" .
-                        $pdo->quote(coreReleaseId()) . " FROM core_operation_runs ORDER BY id DESC LIMIT 1")->fetchColumn();
-                } catch (Throwable) { $heartbeat=false; }
-                ?>
-                <a href="health.php" class="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full font-bold text-xs <?= $heartbeat?'text-emerald-600':'vn-warning' ?>">
-                    <?= $heartbeat?'آخرین پردازش موفق':'بررسی پردازش‌ها' ?>
-                </a>
-                <?php endif; ?>
-
-                <!-- دکمه تک‌آیکونی تغییر تم -->
-                <button type="button" class="btn-theme-toggle w-10 h-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shadow-sm hover:scale-105 active:scale-95 transition-transform" title="تغییر تم" aria-label="تغییر تم">
+            <div class="flex items-center gap-2">
+                <button id="vn-search-open" hidden type="button" aria-label="جست‌وجو در پنل" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">جست‌وجو <kbd>Ctrl K</kbd></button>
+                <button type="button" class="btn-theme-toggle vn-panel-icon" title="تغییر تم" aria-label="تغییر تم">
                     <?= getVenuxThemeToggleSvg($isDarkTheme); ?>
                 </button>
-
-                <!-- نشان نقش مدیر -->
-                <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs">
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-vivid-soft)] text-[var(--accent-vivid)] font-mono">
-                        <?= htmlspecialchars(strtoupper($currentAdmin['role']), ENT_QUOTES, 'UTF-8'); ?>
-                    </span>
-                    <span class="font-bold text-[var(--text-primary)]"><?= htmlspecialchars($currentAdmin['username'], ENT_QUOTES, 'UTF-8'); ?></span>
-                </div>
-
-                <!-- خروج -->
                 <form method="post" action="../logout.php">
                     <input type="hidden" name="csrf_token" value="<?= $csrfToken; ?>">
-                    <button type="submit" aria-label="خروج از پنل" class="px-3 py-2 rounded-2xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold transition-colors flex items-center gap-1.5">
-                        <?= getVenuxNavSvg('logout'); ?>
+                    <button type="submit" class="vn-panel-icon px-2 text-xs font-bold" aria-label="خروج از پنل">
+                        <span aria-hidden="true"><?= getVenuxNavSvg('logout'); ?></span>
                         <span class="hidden sm:inline">خروج</span>
                     </button>
                 </form>
             </div>
-
         </header>
 
         <!-- کانتینر محتوای صفحات -->
         <dialog id="vn-search" aria-labelledby="vn-search-title">
-            <form method="dialog" class="vn-row"><h2 id="vn-search-title">دسترسی سریع</h2><button aria-label="بستن">×</button></form>
+            <form method="dialog" class="vn-row"><h2 id="vn-search-title">دسترسی سریع</h2><button aria-label="بستن جست‌وجو">×</button></form>
             <input class="vn-field" aria-label="جست‌وجو در پنل" type="search" placeholder="نام صفحه، کاربر یا فاکتور…" autocomplete="off">
+            <p class="text-sm" role="status"></p>
             <ul></ul>
         </dialog>
         <script defer src="/assets/js/core-search.js"></script>

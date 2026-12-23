@@ -1,101 +1,68 @@
-<?php if (!defined('VENUX_CORE')) exit; ?>
-<nav class="space-y-1.5 text-xs font-semibold">
-    <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 mb-1">هسته مرکزی ونوکس</span>
+<?php
+if (!defined('VENUX_CORE')) exit;
 
-    <a href="index.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'index.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('dashboard'); ?>
-        <span>داشبورد مرکزی</span>
-    </a>
+$canAccessSystem = ($currentAdmin['role'] ?? '') === 'super_admin';
+$canAccessFinance = hasAdminPermission('finance.view');
+$navGroups = [
+    '' => [
+        ['index.php', 'dashboard', 'داشبورد', true],
+        ['users.php', 'users', 'کاربران', hasAdminPermission('users.view'), ['user_detail.php']],
+        ['finance.php', 'finance', 'کیف پول و تراکنش‌ها', $canAccessFinance],
+        ['invoices.php', 'invoices', 'فاکتورها', $canAccessFinance, ['invoice_detail.php']],
+    ],
+    'عملیات و سرویس‌ها' => [
+        ['reconciliation.php', 'invoices', 'تطبیق مالی', $canAccessFinance],
+        ['sms.php', 'sms', 'پیامک‌ها', $showSms],
+        ['sso.php', 'admins', 'مدیریت SSO', $canAccessSystem],
+    ],
+    'تنظیمات و راهنما' => [
+        ['admins.php', 'admins', 'مدیران و دسترسی‌ها', hasAdminPermission('admins.view')],
+        ['modules.php', 'modules', 'ماژول‌ها', $canManageSettings],
+        ['settings.php', 'settings', 'درگاه زرین‌پال', $showGatewaySettings],
+        ['password_reset_settings.php', 'key', 'بازیابی رمز عبور', $canManageSettings && VenuxModuleManager::isModuleEnabled('password_reset')],
+        ['system_keys.php', 'key', 'کلیدهای سیستم', $canAccessSystem],
+        ['health.php', 'health', 'سلامت سیستم', $canManageSettings],
+        ['account_security.php', 'key', 'امنیت حساب مدیر', true],
+        ['api_docs.php', 'docs', 'مستندات API', true],
+    ],
+];
+?>
+<nav aria-label="منوی پنل مدیریت" class="space-y-2 text-sm font-semibold">
+    <?php foreach ($navGroups as $groupLabel => $groupLinks): ?>
+        <?php
+        $visibleLinks = array_filter($groupLinks, static fn(array $link): bool => $link[3]);
+        if (!$visibleLinks) continue;
 
-    <?php if (hasAdminPermission('users.view')): ?>
-    <a href="users.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'users.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('users'); ?>
-        <span>مدیریت کاربران</span>
-    </a>
-    <?php endif; ?>
-
-    <?php if (hasAdminPermission('finance.view')): ?>
-    <a href="finance.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'finance.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('finance'); ?>
-        <span>میز مالی و کیف پول</span>
-    </a>
-    <a href="reconciliation.php" <?= $currentPage === 'reconciliation.php' ? 'aria-current="page"' : '' ?> class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'reconciliation.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('invoices'); ?>
-        <span>تطبیق مالی</span>
-    </a>
-    <?php endif; ?>
-
-    <?php if ((getCurrentAdmin()['role'] ?? '') === 'super_admin'): ?>
-    <a href="sso.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'sso.php' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'hover:bg-[var(--bg-surface)]' ?>">
-        <?= getVenuxNavSvg('admins'); ?>
-        <span>مدیریت SSO</span>
-    </a>
-    <a href="system_keys.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'system_keys.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('admins'); ?>
-        <span>کلیدهای سیستم · Admin API Key</span>
-    </a>
-    <?php endif; ?>
-    <?php if (hasAdminPermission('admins.view')): ?>
-    <a href="admins.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'admins.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('admins'); ?>
-        <span>مدیران و سطوح دسترسی</span>
-    </a>
-    <?php endif; ?>
-
-    <!-- ماژول‌های فعال اکوسیستم -->
-    <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 pt-3 mb-1 border-t border-[var(--border-subtle)]">ماژول‌ها و درگاه‌ها</span>
-
-    <?php if ($canManageSettings): ?>
-    <a href="modules.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'modules.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('modules'); ?>
-        <span>مدیریت ماژول‌ها</span>
-    </a>
-    <?php endif; ?>
-
-    <?php if (hasAdminPermission('finance.view')): ?>
-    <a href="invoices.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'invoices.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('invoices'); ?>
-        <span>فاکتورها و پرداخت‌ها</span>
-    </a>
-    <?php endif; ?>
-    <?php if ($showGatewaySettings): ?>
-    <a href="settings.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('settings'); ?>
-        <span>تنظیمات درگاه زرین‌پال</span>
-    </a>
-    <?php endif; ?>
-
-    <?php if ($showSms): ?>
-    <a href="sms.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'sms.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('sms'); ?>
-        <span>پیامک و لاگ‌ها (کاوه‌نگار)</span>
-    </a>
-    <?php endif; ?>
-
-    <?php if ($canManageSettings && VenuxModuleManager::isModuleEnabled('password_reset')): ?>
-    <a href="password_reset_settings.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'password_reset_settings.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('key'); ?>
-        <span>تنظیمات بازیابی رمز عبور</span>
-    </a>
-    <?php endif; ?>
-
-    <!-- پایش و کتابچه -->
-    <span class="text-[10px] text-[var(--text-muted)] font-bold block px-2 pt-3 mb-1 border-t border-[var(--border-subtle)]">پیکربندی و سیستم</span>
-
-    <?php if ($canManageSettings): ?>
-    <a href="health.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'health.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('health'); ?>
-        <span>سلامت سرور و پایگاه داده</span>
-    </a>
-    <?php endif; ?>
-
-    <a href="account_security.php" <?= $currentPage === 'account_security.php' ? 'aria-current="page"' : '' ?> class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'account_security.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('key'); ?>
-        <span>امنیت حساب مدیر</span>
-    </a>
-
-    <a href="api_docs.php" class="flex items-center gap-3 p-3 rounded-2xl <?= $currentPage === 'api_docs.php' ? 'bg-[var(--accent-vivid)] text-white font-bold shadow-sm' : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
-        <?= getVenuxNavSvg('docs'); ?>
-        <span>مستندات و کتابچه API</span>
-    </a>
+        $groupIsCurrent = false;
+        foreach ($visibleLinks as $link) {
+            if ($currentPage === $link[0] || in_array($currentPage, $link[4] ?? [], true)) {
+                $groupIsCurrent = true;
+                break;
+            }
+        }
+        ?>
+        <?php if ($groupLabel !== ''): ?>
+            <details class="border-t border-[var(--border-subtle)] pt-2" <?= $groupIsCurrent ? 'open' : '' ?>>
+                <summary class="cursor-pointer rounded-xl px-3 py-3 hover:bg-[var(--bg-surface)]"><?= $groupLabel ?></summary>
+        <?php endif; ?>
+        <ul class="space-y-1">
+            <?php foreach ($visibleLinks as $link): ?>
+                <?php
+                [$url, $icon, $label] = $link;
+                $isCurrent = $currentPage === $url;
+                $inCurrentSection = $isCurrent || in_array($currentPage, $link[4] ?? [], true);
+                ?>
+                <li>
+                    <a href="<?= $url ?>" <?= $isCurrent ? 'aria-current="page"' : ($inCurrentSection ? 'aria-current="location"' : '') ?>
+                       class="flex items-center gap-3 rounded-xl px-3 py-3 <?= $inCurrentSection ? 'bg-[var(--bg-surface)] font-extrabold text-[var(--vn-action)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]' ?>">
+                        <span class="shrink-0" aria-hidden="true"><?= getVenuxNavSvg($icon) ?></span>
+                        <span><?= $label ?></span>
+                    </a>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+        <?php if ($groupLabel !== ''): ?>
+            </details>
+        <?php endif; ?>
+    <?php endforeach; ?>
 </nav>

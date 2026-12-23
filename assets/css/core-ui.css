@@ -31,17 +31,24 @@ fieldset:disabled :is(input,textarea,select){opacity:.78;cursor:default}
 .vn-identity small{display:block;color:#9be9d7;font:700 .72rem monospace;letter-spacing:.17em;margin-bottom:.6rem;text-align:right}
 .wallet-header.vn-identity :is(h1,p,strong){color:inherit}
 .vn-identity a{color:#bcfae9;border-bottom:1px solid #bcfae956}
-#vn-search-open{font-size:.75rem;padding:.65rem;border-radius:.75rem;border:1px solid var(--vn-line);color:var(--vn-ink)}
+.vn-panel-icon,#vn-search-open{min-height:44px;min-width:44px;border-radius:.75rem;border:1px solid var(--vn-line);color:var(--vn-ink)}
+.vn-panel-icon{display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
+@media(min-width:1024px){#btnSidebarToggle{display:none}}
+.vn-panel-icon:hover,#vn-search-open:hover{background:var(--bg-surface)}
+#sideDrawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(18rem,85vw);height:100%;max-height:none;overflow-y:auto;overscroll-behavior:contain;border-inline-end:1px solid var(--vn-line);padding:1rem;color:var(--text-primary);background:var(--bg-card)}
+#sideDrawer::backdrop{background:#07191899}
+body:has(#sideDrawer[open]){overflow:hidden}
+#vn-search-open{font-size:.8rem;padding:.5rem .65rem}
 #vn-search-open kbd{font-size:.65rem;direction:ltr;display:inline-block;margin-inline:.25rem}
 #vn-search{margin:auto;padding:1.25rem;width:min(92vw,32rem);border:1px solid var(--vn-line);color:var(--text-primary);background:var(--bg-card);border-radius:1rem}
 #vn-search::backdrop{background:#07191899;backdrop-filter:blur(4px)}
 #vn-search ul{margin-block:1rem;max-height:47vh;overflow:auto;padding:.3rem}
 #vn-search li a{display:block;border-radius:.5rem;padding:.7rem;overflow-wrap:anywhere;font-size:.86rem}
 #vn-search li a:is(:hover,:focus){background:var(--bg-surface);color:var(--vn-action)}
-#vn-search button{font-size:1.4rem;min-width:2rem}
+#vn-search button{font-size:1.4rem;min-width:44px;min-height:44px}
 #main-content table th{font-weight:750;line-height:1.8}
 #main-content table tbody tr:focus-within{background:color-mix(in srgb,var(--vn-action) 6%,transparent)}
 #main-content table bdi{font-variant-numeric:tabular-nums}
 main>div.backdrop-blur-2xl{box-shadow:0 16px 50px #122e3312;border-block-start:3px solid var(--vn-action)}
 main>div.backdrop-blur-2xl input:focus{border-color:var(--vn-action)}
-@media(max-width:640px){#vn-search-open kbd{display:none}#vn-search-open{padding:.35rem;font-size:.68rem}main>div.backdrop-blur-2xl{padding:1.25rem}}
+@media(max-width:640px){#vn-search-open kbd{display:none}main>div.backdrop-blur-2xl{padding:1.25rem}}
