@@ -34,6 +34,7 @@ try {
     $routes = [
         'wallet' => '/wallet.php',
         'invoices' => '/invoices.php',
+        'payments' => '/payments.php',
     ];
     require __DIR__ . $routes[$resource];
 } catch (Throwable $error) {

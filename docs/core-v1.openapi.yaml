@@ -5,6 +5,100 @@ info:
 servers:
   - url: https://core.venuxserver.com
 paths:
+  /api/payments.php:
+    get:
+      summary: Read the signed-in user's payment status or payment history
+      security: [{Bearer: []}]
+      parameters:
+        - in: query
+          name: action
+          required: true
+          schema: {type: string, enum: [status, list]}
+        - in: query
+          name: invoice_num
+          description: Required for status
+          schema: {type: string}
+        - in: query
+          name: type
+          schema: {type: string, enum: [purchase, topup]}
+        - in: query
+          name: status
+          schema: {type: string, enum: [pending, paid, expired, failed, canceled]}
+        - in: query
+          name: before_id
+          schema: {type: integer, minimum: 1}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200': {description: Payment status or a page of payments with next_before_id}
+        '401': {description: Valid user token required}
+        '404': {description: Payment not found}
+    post:
+      summary: Start a wallet top-up and return a direct ZarinPal link
+      description: Product purchases are issued through the SYSTEM API.
+      security: [{Bearer: []}]
+      parameters:
+        - in: query
+          name: action
+          required: true
+          schema: {type: string, enum: [topup]}
+        - in: header
+          name: Idempotency-Key
+          description: May replace idempotency_key in the body
+          schema: {type: string, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount_irr]
+              properties:
+                amount_irr: {type: integer, minimum: 10000, multipleOf: 10}
+                idempotency_key: {type: string, maxLength: 128}
+                client_id: {type: string, description: Connected site when supplying a return URL}
+                return_url: {type: string, format: uri, description: Exact registered URL. Defaults to the Core wallet.}
+      responses:
+        '200': {description: Invoice, status, amount, expiration and direct payment_url if payable}
+        '400': {description: Invalid checkout or unregistered return URL}
+        '401': {description: Valid user token required}
+        '409': {description: Idempotency conflict or concurrent invoice creation}
+        '502': {description: Gateway could not issue payment. Retry using the same key.}
+  /api/system.php:
+    post:
+      summary: Use the scoped SYSTEM payment and wallet APIs
+      security: [{SystemKey: []}]
+      parameters:
+        - in: query
+          name: resource
+          required: true
+          schema: {type: string, enum: [payments, wallet, invoices]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, description: "For payments: purchase, topup, status, or list."}
+                user_id: {type: integer, minimum: 1, description: Required when creating a payment}
+                order_id: {type: string, maxLength: 64, description: Required for purchases. Accepted for purchase status.}
+                invoice_num: {type: string}
+                amount_irr: {type: integer, minimum: 10000, multipleOf: 10}
+                idempotency_key: {type: string, maxLength: 128}
+                return_url: {type: string, format: uri}
+                type: {type: string, enum: [purchase, topup]}
+                status: {type: string, enum: [pending, paid, expired, failed, canceled]}
+                before_id: {type: integer, minimum: 1}
+                limit: {type: integer, minimum: 1, maximum: 100}
+      responses:
+        '200': {description: Operation result, with a direct payment_url for a payable purchase or top-up}
+        '401': {description: Valid SYSTEM key required}
+        '403': {description: Scope required}
+        '404': {description: User or payment not found}
+        '409': {description: Conflicting request or ambiguous order ID}
   /api/invoices.php:
     get:
       summary: Check invoice status or list a user's invoices
@@ -100,6 +194,21 @@ paths:
         '409': {description: Invoice conflict}
         default: {description: 'Invalid request, authorization failure or provider failure'}
   /api/wallet.php:
+    get:
+      summary: Read the signed-in user's available wallet balance
+      security: [{Bearer: []}, {Service: []}]
+      parameters:
+        - in: query
+          name: action
+          required: true
+          schema: {type: string, enum: [balance]}
+        - in: query
+          name: user_id
+          description: Required for a service credential
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Available balance in IRR}
+        '401': {description: Valid user token or service credential required}
     post:
       summary: Read wallet balance, receipts or history, or post a transfer
       description: Each action requires its matching wallet permission. For transactions, a user token grants access to that user's full history. A service can see its own transfers for the supplied user_id.
@@ -242,6 +351,11 @@ paths:
         default: {description: Authentication operation failed}
 components:
   securitySchemes:
+    SystemKey:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: "System <key>"
     Bearer:
       type: http
       scheme: bearer

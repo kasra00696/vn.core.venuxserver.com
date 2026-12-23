@@ -15,7 +15,7 @@ function findInvoice(PDO $pdo, string $invoiceNum, string $authority = ''): ?arr
 {
     $lookup = $invoiceNum !== '' ? 'i.invoice_num' : 'i.authority';
     $stmt = $pdo->prepare("
-        SELECT i.*, m.payment_kind, m.merchant_id, m.sandbox,
+        SELECT i.*, m.payment_kind, m.merchant_id, m.sandbox, m.direct_checkout,
                (i.expires_at <= NOW()) AS checkout_expired,
                GREATEST(0,TIMESTAMPDIFF(SECOND,NOW(),i.expires_at)) AS remaining_seconds
         FROM invoices i LEFT JOIN invoice_integrations m ON m.invoice_id = i.id
@@ -144,7 +144,7 @@ function settleCoreInvoice(PDO $pdo, array $invoice): ?array
 
         $userId = (int)$current['user_id'];
         $alreadyRecorded = false;
-        if ($userId > 0) {
+        if ($userId > 0 && (empty($invoice['direct_checkout']) || $invoice['payment_kind'] === 'wallet_topup')) {
             $kind = $invoice['payment_kind'];
             // Legacy invoices retain the classification in effect when issued.
             if ($kind === null) {

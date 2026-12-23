@@ -125,7 +125,7 @@ async function main() {
         // Simulate retrying the additive release after a partially recorded migration.
         run(php, [...phpArgs, '-r', `
             require 'config/database.php';
-            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql')");
+            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql')");
         `]);
         run(php, [...phpArgs, 'scripts/migrate.php', 'deploy-sso']);
 

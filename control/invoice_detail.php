@@ -14,6 +14,7 @@ $message = '';
 $error = '';
 $invoice = null;
 $events = [];
+$walletEntry = null;
 $eventNames = ['issued' => 'صدور فاکتور', 'issuance_started' => 'ثبت درخواست صدور', 'issuance_failed' => 'صدور درگاه انجام نشد', 'settled' => 'ثبت پرداخت در هسته', 'not_confirmed' => 'پرداخت تأیید نشد',
     'gateway_unavailable' => 'پاسخ درگاه در دسترس نبود', 'gateway_review' => 'پاسخ درگاه نیازمند بررسی است',
     'receipt_sms_accepted' => 'رسید برای ارسال پیامک پذیرفته شد', 'receipt_sms_skipped' => 'ارسال پیامک رسید انجام نشد',
@@ -44,6 +45,13 @@ try {
         $history = $pdo->prepare('SELECT event, detail, created_at FROM invoice_events WHERE invoice_id = ? ORDER BY id DESC LIMIT 50');
         $history->execute([$invoice['id']]);
         $events = $history->fetchAll();
+        if ($invoice['payment_kind'] === 'wallet_topup' && $invoice['status'] === 'paid' && $invoice['authority']) {
+            $ledger = $pdo->prepare("SELECT t.id, t.amount, t.balance_after FROM wallet_transactions t
+                JOIN wallets w ON w.id = t.wallet_id WHERE w.user_id = ? AND t.authority_code = ?
+                AND t.type = 'gateway_deposit' ORDER BY t.id DESC LIMIT 1");
+            $ledger->execute([$invoice['user_id'], $invoice['authority']]);
+            $walletEntry = $ledger->fetch();
+        }
     }
 } catch (Throwable $e) {
     $incident = bin2hex(random_bytes(8));
@@ -55,6 +63,7 @@ try {
 require __DIR__ . '/layout_header.php';
 $escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 $statuses = ['pending' => 'در انتظار', 'expired' => 'مهلت شروع پرداخت تمام شده', 'paid' => 'پرداخت‌شده', 'failed' => 'ناموفق', 'canceled' => 'لغوشده'];
+$types = ['order' => 'خرید محصول', 'wallet_topup' => 'شارژ کیف پول'];
 ?>
 <div class="max-w-3xl mx-auto space-y-5">
     <a href="invoices.php" class="text-sm text-[var(--accent-vivid)]">بازگشت به فاکتورها</a>
@@ -64,6 +73,7 @@ $statuses = ['pending' => 'در انتظار', 'expired' => 'مهلت شروع �
     <?php if ($invoice): ?>
         <dl class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 space-y-4 break-words">
             <div><dt>شماره فاکتور</dt><dd dir="ltr"><?= $escape($invoice['invoice_num']) ?></dd></div>
+            <div><dt>نوع پرداخت</dt><dd><?= $types[$invoice['payment_kind']] ?? '—' ?></dd></div>
             <div><dt>وضعیت</dt><dd><?= $escape($statuses[invoiceStatus($invoice)] ?? $invoice['status']) ?></dd></div>
             <?php if (!empty($review)): ?>
             <div><dt>تطبیق خودکار</dt><dd><?= (int)$review['attempts'] ?> تلاش · <?= $escape($review['outcome']) ?>
@@ -73,6 +83,9 @@ $statuses = ['pending' => 'در انتظار', 'expired' => 'مهلت شروع �
             </dd></div>
             <?php endif; ?>
             <div><dt>مبلغ</dt><dd><?= number_format((int)$invoice['amount_irr']) ?> ریال</dd></div>
+            <?php if ($walletEntry): ?>
+                <div><dt>تراکنش کیف پول</dt><dd>شمارهٔ <?= (int)$walletEntry['id'] ?> · افزایش <?= number_format((int)$walletEntry['amount']) ?> ریال · موجودی پس از شارژ <?= number_format((int)$walletEntry['balance_after']) ?> ریال</dd></div>
+            <?php endif; ?>
             <div><dt>شناسهٔ سفارش سرویس</dt><dd><bdi><?= $escape($invoice['client_order_id'] ?: '—') ?></bdi></dd></div>
             <div><dt>سرویس و شرح</dt><dd><?= $escape($invoice['client_id']) ?> · <?= $escape($invoice['description']) ?></dd></div>
             <div><dt>زمان ایجاد و پرداخت</dt><dd dir="ltr"><?= $escape($invoice['created_at']) ?> · <?= $escape($invoice['paid_at'] ?: '—') ?></dd></div>

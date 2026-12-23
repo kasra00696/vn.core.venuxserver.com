@@ -6,17 +6,26 @@ require_once __DIR__ . '/../includes/wallet.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Allow: POST');
-    apiError(405, 'POST required');
+$method = $_SERVER['REQUEST_METHOD'];
+if ($method !== 'POST' && !($method === 'GET' && ($_GET['action'] ?? '') === 'balance')) {
+    $allow = ($_GET['action'] ?? '') === 'balance' ? 'GET, POST' : 'POST';
+    header('Allow: ' . $allow);
+    apiError(405, $allow === 'POST' ? 'POST required' : 'GET or POST required');
 }
-$data = defined('CORE_SYSTEM_CLIENT') ? $payload : apiRequestBody();
+$data = defined('CORE_SYSTEM_CLIENT') ? $payload : ($method === 'GET' ? $_GET : apiRequestBody());
 $action = $data['action'] ?? $_GET['action'] ?? '';
 if (!in_array($action, ['deposit', 'withdraw', 'balance', 'transaction_status', 'transactions'], true)) {
     apiError(400, 'Invalid wallet action');
 }
 try {
     $client = defined('CORE_SYSTEM_CLIENT') ? CORE_SYSTEM_CLIENT : integrationClient('wallet.' . $action);
+    if (!$client && $method === 'GET') {
+        $pdo = getDBConnection();
+        $authenticatedUser = activeCoreUserId($pdo, coreBearerToken());
+        if ($authenticatedUser === null) apiError(401, 'User token required');
+        $userId = apiListUserId($data, $authenticatedUser);
+        apiResponse(200, ['success' => true, 'user_id' => $userId, 'balance_irr' => coreWalletBalance($pdo, $userId)]);
+    }
     if (!$client && $action !== 'transactions') apiError(403, 'Service permission required');
     if ($action === 'transaction_status') {
         $reference = $data['reference_id'] ?? null;

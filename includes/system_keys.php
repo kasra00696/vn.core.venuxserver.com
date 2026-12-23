@@ -7,6 +7,7 @@ require_once __DIR__ . '/auth_limits.php';
 const SYSTEM_ACTIONS = [
     'wallet' => ['balance', 'transactions', 'transaction_status', 'deposit', 'withdraw'],
     'invoices' => ['list', 'status', 'create', 'verify'],
+    'payments' => ['purchase', 'topup', 'status', 'list'],
 ];
 
 function systemScopes(): array

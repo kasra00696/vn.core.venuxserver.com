@@ -28,6 +28,9 @@ if (!isset($pdo) || !$pdo) {
 
 // فیلترها و صفحه‌بندی
 $statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : '';
+$typeFilter   = is_string($_GET['type'] ?? null) ? $_GET['type'] : '';
+$typeLabels   = ['order' => 'خرید محصول', 'wallet_topup' => 'شارژ کیف پول'];
+$typeFilter   = isset($typeLabels[$typeFilter]) ? $typeFilter : '';
 $search       = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $page         = max(1, filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT) ?: 1);
 $perPage      = 20;
@@ -36,14 +39,21 @@ $whereClauses = [];
 $params = [];
 
 $statusFilter = in_array($statusFilter, ['pending', 'expired', 'paid', 'failed', 'canceled', 'review'], true) ? $statusFilter : '';
+$filterQuery = array_filter(['status' => $statusFilter, 'type' => $typeFilter, 'q' => $search], static fn($value) => $value !== '');
+$invoiceListUrl = static fn(array $overrides): string => 'invoices.php?' . htmlspecialchars(http_build_query($overrides + $filterQuery));
 if ($statusFilter !== '') $whereClauses[] = coreInvoiceFilter($statusFilter);
+if ($typeFilter !== '') {
+    $whereClauses[] = 'm.payment_kind = ?';
+    $params[] = $typeFilter;
+}
 
 if (preg_match('/^INV-[a-f0-9]{32}$/Di',$search)) {
     $whereClauses[] = 'i.invoice_num = ?';
     $params[] = $search;
 } elseif (!empty($search)) {
-    $whereClauses[] = "(i.invoice_num LIKE ? OR i.authority LIKE ? OR i.payment_ref_id LIKE ? OR u.username LIKE ?)";
+    $whereClauses[] = "(i.invoice_num LIKE ? OR i.authority LIKE ? OR i.payment_ref_id LIKE ? OR u.username LIKE ? OR i.client_order_id LIKE ?)";
     $term = "%{$search}%";
+    $params[] = $term;
     $params[] = $term;
     $params[] = $term;
     $params[] = $term;
@@ -57,6 +67,7 @@ $totalRecords = readControlData('invoice-count', static function () use ($pdo, $
     $countStmt = $pdo->prepare("
         SELECT COUNT(*) 
         FROM invoices i 
+        LEFT JOIN invoice_integrations m ON m.invoice_id = i.id
         LEFT JOIN users u ON i.user_id = u.id 
         {$whereSql}
     ");
@@ -71,9 +82,10 @@ $offset = ($page - 1) * $perPage;
 // دریافت لیست فاکتورها
 $invoices = $totalRecords === null ? null : readControlData('invoice-list', static function () use ($pdo, $whereSql, $params, $perPage, $offset) {
     $querySql = "
-        SELECT i.*, u.username, u.display_name, u.email, u.phone,
+        SELECT i.*, m.payment_kind, u.username, u.display_name, u.email, u.phone,
                TIMESTAMPDIFF(SECOND, NOW(), i.expires_at) AS checkout_seconds
         FROM invoices i 
+        LEFT JOIN invoice_integrations m ON m.invoice_id = i.id
         LEFT JOIN users u ON i.user_id = u.id 
         {$whereSql}
         ORDER BY i.id DESC 
@@ -184,14 +196,21 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
     <form method="GET" action="invoices.php" class="flex flex-col md:flex-row items-center justify-between gap-3">
         
         <div class="flex flex-wrap items-center gap-2 text-xs w-full md:w-auto">
-            <a href="invoices.php<?= $search ? '?q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= empty($statusFilter) ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">همه</a>
-            <a href="invoices.php?status=paid<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'paid' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">پرداخت‌شده</a>
-            <a href="invoices.php?status=pending<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'pending' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">در انتظار</a>
-            <a href="invoices.php?status=review" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)]" <?= $statusFilter === 'review' ? 'aria-current="page"' : '' ?>>نیازمند بررسی</a>
-            <a href="invoices.php?status=expired<?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl <?= $statusFilter === 'expired' ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">منقضی‌شده</a>
+            <?php foreach (['' => 'همه', 'paid' => 'پرداخت‌شده', 'pending' => 'در انتظار', 'review' => 'نیازمند بررسی', 'expired' => 'منقضی‌شده'] as $status => $label): ?>
+                <a href="<?= $invoiceListUrl(['status' => $status]) ?>"
+                   class="px-3 py-1.5 rounded-xl <?= $statusFilter === $status ? 'bg-[var(--accent-vivid)] text-white font-bold' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]' ?>"
+                   <?= $statusFilter === $status ? 'aria-current="page"' : '' ?>><?= $label ?></a>
+            <?php endforeach; ?>
         </div>
 
         <div class="flex items-center gap-2 w-full md:w-auto flex-1 max-w-md">
+            <?php if ($statusFilter): ?><input type="hidden" name="status" value="<?= htmlspecialchars($statusFilter) ?>"><?php endif; ?>
+            <select name="type" aria-label="نوع پرداخت" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-2 text-xs">
+                <option value="">همه نوع‌ها</option>
+                <?php foreach ($typeLabels as $kind => $label): ?>
+                    <option value="<?= $kind ?>" <?= $typeFilter === $kind ? 'selected' : '' ?>><?= $label ?></option>
+                <?php endforeach; ?>
+            </select>
             <div class="relative flex-1">
                 <input 
                     type="text" 
@@ -203,7 +222,7 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                 <svg class="w-4 h-4 absolute right-3 top-2.5 text-[var(--text-muted)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             </div>
             <button type="submit" class="px-4 py-2 rounded-2xl bg-[var(--accent-primary)] text-white text-xs font-bold hover:opacity-90">جستجو</button>
-            <?php if ($search || $statusFilter): ?>
+            <?php if ($search || $statusFilter || $typeFilter): ?>
                 <a href="invoices.php" class="px-3 py-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)]">پاکسازی</a>
             <?php endif; ?>
         </div>
@@ -256,6 +275,10 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
                             <td data-column="شماره فاکتور" class="py-3 text-right align-middle">
                                 <span class="font-bold font-mono text-[var(--text-primary)] block"><?= htmlspecialchars($inv['invoice_num']); ?></span>
                                 <span class="text-[10px] text-[var(--text-muted)] line-clamp-1 max-w-xs"><?= htmlspecialchars($inv['description'] ?: '—'); ?></span>
+                                <?php if (isset($typeLabels[$inv['payment_kind']])): ?>
+                                    <span class="text-xs"><?= $typeLabels[$inv['payment_kind']] ?></span>
+                                <?php endif; ?>
+                                <?php if ($inv['client_order_id']): ?><bdi class="block text-xs"><?= htmlspecialchars($inv['client_order_id']) ?></bdi><?php endif; ?>
                             </td>
 
                             <td data-column="کاربر / مشتری" data-detail class="py-3 text-right align-middle">
@@ -327,17 +350,17 @@ $stats = readControlData('invoice-stats', static function () use ($pdo) {
             <div>نمایش صفحه <?= $page; ?> از <?= $totalPages; ?> (کل فاکتورها: <?= number_format($totalRecords); ?>)</div>
             <div class="flex items-center gap-1.5">
                 <?php if ($page > 1): ?>
-                    <a href="?page=<?= $page - 1; ?><?= $statusFilter ? '&status=' . urlencode($statusFilter) : ''; ?><?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:text-[var(--text-primary)]">قبلی</a>
+                    <a href="<?= $invoiceListUrl(['page' => $page - 1]) ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:text-[var(--text-primary)]">قبلی</a>
                 <?php endif; ?>
 
                 <?php for ($p = max(1, $page - 2); $p <= min($totalPages, $page + 2); $p++): ?>
-                    <a href="?page=<?= $p; ?><?= $statusFilter ? '&status=' . urlencode($statusFilter) : ''; ?><?= $search ? '&q=' . urlencode($search) : ''; ?>" class="w-8 h-8 rounded-xl flex items-center justify-center font-bold <?= $p === $page ? 'bg-[var(--accent-vivid)] text-white' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
+                    <a href="<?= $invoiceListUrl(['page' => $p]) ?>" class="w-8 h-8 rounded-xl flex items-center justify-center font-bold <?= $p === $page ? 'bg-[var(--accent-vivid)] text-white' : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'; ?>">
                         <?= $p; ?>
                     </a>
                 <?php endfor; ?>
 
                 <?php if ($page < $totalPages): ?>
-                    <a href="?page=<?= $page + 1; ?><?= $statusFilter ? '&status=' . urlencode($statusFilter) : ''; ?><?= $search ? '&q=' . urlencode($search) : ''; ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:text-[var(--text-primary)]">بعدی</a>
+                    <a href="<?= $invoiceListUrl(['page' => $page + 1]) ?>" class="px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:text-[var(--text-primary)]">بعدی</a>
                 <?php endif; ?>
             </div>
         </div>

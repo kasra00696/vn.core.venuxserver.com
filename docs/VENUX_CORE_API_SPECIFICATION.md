@@ -4,6 +4,38 @@
 
 ---
 
+## خرید محصول و شارژ کیف پول
+
+| عملیات | API کاربر | SYSTEM API |
+|---|---|---|
+| خرید محصول | بک‌اند سایت سفارش را ایجاد می‌کند | `payments.purchase` |
+| شارژ کیف پول | `POST /api/payments.php?action=topup` | `payments.topup` |
+| وضعیت فاکتور | `GET /api/payments.php?action=status&invoice_num=INV-...` | `payments.status` |
+| فهرست فاکتورها | `GET /api/payments.php?action=list` | `payments.list` |
+| موجودی قابل برداشت | `GET /api/wallet.php?action=balance` | `wallet.balance` |
+| تاریخچهٔ کیف پول | `POST /api/wallet.php` با `action=transactions` | `wallet.transactions` |
+
+برای API کاربر هدر `Authorization: Bearer <token>` با توکن معمولی Core بفرستید. برای SYSTEM، درخواست JSON را با `Authorization: System <key>` به `POST /api/system.php?resource=payments` بفرستید و اکشن را در بدنه قرار دهید. عملیات کیف پول SYSTEM از `resource=wallet` استفاده می‌کنند. برای ساخت پرداخت، کلید را برای سرویس سایت دارای `payment_callbacks` ثبت‌شده صادر کنید.
+
+```json
+{
+  "action": "purchase",
+  "user_id": 125,
+  "order_id": "order-1024",
+  "amount_irr": 250000,
+  "idempotency_key": "checkout-order-1024",
+  "return_url": "https://shop.example.com/payment/return"
+}
+```
+
+بک‌اند سایت مبلغ سفارش را تعیین می‌کند. در شارژ SYSTEM، `action=topup` را بفرستید و `order_id` را حذف کنید. در شارژ کاربر، `amount_irr` و `idempotency_key` کافی است و مرورگر به کیف پول Core برمی‌گردد. برای بازگشت به سایت متصل، `client_id` و `return_url` دقیق ثبت‌شده برای همان سایت را هم بفرستید. مبلغ باید عدد صحیح ریالی، حداقل ۱۰٬۰۰۰ ریال و مضرب ۱۰ باشد. هدر `Idempotency-Key` می‌تواند جای فیلد بدنه را بگیرد.
+
+پاسخ ساخت پرداخت شامل `invoice_num`، `type`، `order_id`، `status`، `amount_irr`، `expires_at` و `payment_url` است. اگر فاکتور قابل پرداخت باشد، `payment_url` لینک مستقیم زرین‌پال است. پس از پرداخت یا پایان مهلت، مقدار آن تهی است. برای تکرار درخواست از همان کلید و همان اطلاعات استفاده کنید. تغییر اطلاعات با کلید قبلی یا ساخت فاکتور خرید دوم برای همان سفارش با کلید دیگر، پاسخ `409` می‌دهد.
+
+Core پرداخت را با زرین‌پال تأیید و فاکتور را در پنل ثبت می‌کند. برای شارژ، ثبت فاکتور پرداخت‌شده و افزایش موجودی با هم انجام می‌شوند. در بازگشت به سایت، `invoice_num` و `status` و برای خرید `order_id` ارسال می‌شوند. برای تحویل محصول، بک‌اند باید از استعلام معتبر پاسخ `type=purchase` و `status=paid` بگیرد و مبلغ و شمارهٔ سفارش را با سفارش خودش تطبیق دهد. سفارش را یک بار تحویل دهد، حتی اگر بازگشت مرورگر تکرار شود.
+
+استعلام SYSTEM با `invoice_num` یا `order_id` در محدودهٔ سرویس کلید انجام می‌شود. `user_id` در استعلام و فهرست SYSTEM اختیاری است. فهرست از `type=purchase|topup`، `status`، `limit` و `before_id` پشتیبانی می‌کند و `next_before_id` را برای صفحهٔ بعد می‌دهد. مسیرهای قدیمی فاکتور و کیف پول برای دورهٔ انتقال سایت‌ها در دسترس‌اند.
+
 ## ۱. معرفی و معماری ارتباطی (System Overview)
 
 اکوسیستم متمرکز **Venux Core** به عنوان فراهم‌کننده هویت (Identity Provider - IdP)، بانک مرکزی کیف پول‌ها، و دروازه مدیریت ماژول‌ها عمل می‌کند. تمامی سرویس‌های اکوسیستم (مانند سرورهای بازی، فروشگاه‌ها، سامانه‌های پشتیبانی و وب‌سایت‌های خارجی) برای احراز هویت، صدور فاکتور و شارژ کیف پول از این هسته استفاده می‌کنند.

@@ -22,7 +22,8 @@ CoreExternalTransport::useTestAdapters(
             return ['{"return":{"status":200},"entries":[{"messageid":12346}]}', '', 200];
         }
         $response = match (true) {
-            str_ends_with($path, '/request.json') => ['data' => ['code' => 100, 'authority' => str_repeat('A', 36)]],
+            str_ends_with($path, '/request.json') => ['data' => ['code' => 100, 'authority' =>
+                substr(hash('sha256', $options[CURLOPT_POSTFIELDS]), 0, 36)]],
             str_ends_with($path, '/verify.json') => ['data' => ['code' => 100, 'ref_id' => 123456]],
             str_ends_with($path, '/sms/send.json'), str_ends_with($path, '/sms/status.json') => [
                 'return' => ['status' => 200], 'entries' => [['messageid' => 12345, 'status' => 5]],

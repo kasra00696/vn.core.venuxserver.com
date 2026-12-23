@@ -509,6 +509,94 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.deepEqual(await systemInvoice('verify',{invoice_num:internal.invoice_num}),firstVerification);
         await check('control/system_keys.php');
 
+        console.log('Checking direct product checkout and wallet top-up');
+        await issue.locator('[name=label]').fill('Direct checkout');
+        await issue.locator('[name=client_id]').selectOption('testshop');
+        await issue.locator('[name=password]').fill(process.env.WEB_TEST_PASSWORD);
+        for (const scope of ['payments.purchase','payments.topup','payments.status','payments.list']) {
+            await issue.locator('[value="'+scope+'"]').check();
+        }
+        await Promise.all([page.waitForNavigation(), issue.locator('button').click()]);
+        const shopSystem = {Authorization:'System '+await page.locator('#new-key').inputValue()};
+        const checkoutUser = await (await request('api/auth.php?action=register',201,{
+            method:'POST',data:{username:'checkout'+id,email:'checkout'+id+'@example.test',password},
+        })).json();
+        const checkoutBearer = {Authorization:'Bearer '+checkoutUser.token_data.token};
+        const checkoutUserId = checkoutUser.user.id;
+        const payments = 'api/payments.php?action=';
+        const returnUrl = 'https://shop.example.test/payment';
+        const purchaseData = {
+            order_id:'direct-order',idempotency_key:'direct-purchase',return_url:returnUrl,
+            amount_irr:100000,user_id:checkoutUserId,
+        };
+        async function shopPayment(action, data, status=200, headers=shopSystem) {
+            return (await request('api/system.php?resource=payments',status,{
+                method:'POST',headers,data:{action,...data},
+            })).json();
+        }
+        async function checkoutBalance() {
+            return (await (await request('api/wallet.php?action=balance',200,{headers:checkoutBearer})).json()).balance_irr;
+        }
+        async function checkoutReturn(invoice, status='OK') {
+            assert.match(invoice.payment_url,/^https:\/\/sandbox\.zarinpal\.com\/pg\/StartPay\//);
+            return request('callback_zarinpal.php?'+new URLSearchParams({
+                invoice:invoice.invoice_num,Authority:invoice.payment_url.split('/').pop(),Status:status,
+            }),303);
+        }
+        await request(payments+'purchase',403,{method:'POST',headers:checkoutBearer,data:purchaseData});
+        await shopPayment('purchase',purchaseData,403,management);
+        await shopPayment('purchase',{...purchaseData,return_url:'https://other.example.test/payment'},400);
+        const directPurchase = await shopPayment('purchase',purchaseData);
+        assert.equal((await shopPayment('purchase',purchaseData)).invoice_num,directPurchase.invoice_num);
+        await shopPayment('purchase',{...purchaseData,amount_irr:110000},409);
+        await shopPayment('purchase',{...purchaseData,idempotency_key:'different-key'},409);
+        assert.equal(new URL((await checkoutReturn(directPurchase,'NOK')).headers().location).searchParams.get('status'),'failed');
+        assert.equal((await shopPayment('status',{order_id:purchaseData.order_id})).status,'pending');
+        assert.equal(new URL((await checkoutReturn(directPurchase)).headers().location).searchParams.get('status'),'success');
+        const paidPurchase = await shopPayment('status',{order_id:purchaseData.order_id});
+        assert.equal(paidPurchase.status,'paid');
+        assert.equal(paidPurchase.type,'purchase');
+        assert.equal(await checkoutBalance(),0);
+        const statusUrl = payments+'status&invoice_num='+directPurchase.invoice_num;
+        await request(statusUrl,401,{headers:bearer});
+        const foreignUser = await (await request('api/auth.php?action=register',201,{
+            method:'POST',data:{username:'foreign'+id,email:'foreign'+id+'@example.test',password},
+        })).json();
+        await request(statusUrl,404,{headers:{Authorization:'Bearer '+foreignUser.token_data.token}});
+        assert.equal((await (await request(statusUrl,200,{headers:checkoutBearer})).json()).status,'paid');
+        assert.deepEqual((await shopPayment('list',{type:'purchase',status:'paid'})).payments.map(p=>p.invoice_num),[directPurchase.invoice_num]);
+
+        const topup = await (await request(payments+'topup',200,{
+            method:'POST',headers:checkoutBearer,data:{
+                amount_irr:200000,idempotency_key:'direct-topup',client_id:'testshop',return_url:returnUrl,
+            },
+        })).json();
+        for (let attempt=0; attempt<2; attempt++) {
+            const redirected = new URL((await checkoutReturn(topup)).headers().location);
+            assert.equal(redirected.origin,'https://shop.example.test');
+            assert.equal(redirected.searchParams.get('status'),'success');
+        }
+        assert.equal(await checkoutBalance(),200000);
+        const ledger = await (await request('api/wallet.php?action=transactions',200,{
+            method:'POST',headers:checkoutBearer,
+        })).json();
+        assert.deepEqual(ledger.transactions.map(entry=>[entry.type,entry.amount_irr]),[['gateway_deposit',200000]]);
+        assert.equal((await shopPayment('status',{invoice_num:topup.invoice_num})).status,'paid');
+        const systemTopup = await shopPayment('topup',{
+            user_id:checkoutUserId,amount_irr:100000,idempotency_key:'system-topup',return_url:returnUrl,
+        });
+        await checkoutReturn(systemTopup);
+        assert.equal(await checkoutBalance(),300000);
+        await check('control/invoices.php?type=wallet_topup');
+        await check('control/invoice_detail.php?invoice='+topup.invoice_num);
+        await page.getByText('تراکنش کیف پول',{exact:true}).waitFor();
+        await check('control/system_keys.php');
+        const checkoutRevoke = page.locator('article').filter({hasText:'Direct checkout'}).locator('form');
+        await request('control/system_keys.php',303,{method:'POST',form:{
+            csrf_token:await checkoutRevoke.locator('[name=csrf_token]').inputValue(),
+            revoke:await checkoutRevoke.locator('[name=revoke]').getAttribute('value'),
+        }});
+
         console.log('Checking admin pages at mobile and desktop widths');
         for (const width of [390,1366]) {
             await page.setViewportSize({width,height:844});
