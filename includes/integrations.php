@@ -60,20 +60,36 @@ function coreAuthorizationHeader(): string
     );
 }
 
+function fileSsoKeySetting(string $id): string
+{
+    return 'sso_key_hash_' . rtrim(strtr(base64_encode(hash('sha256', $id, true)), '+/', '-_'), '=');
+}
+
 function integrationClient(string $permission): ?array
 {
     $header = coreAuthorizationHeader();
     if (!preg_match('/^Service ([a-z0-9_-]{1,64}):([a-f0-9]{64})$/D', $header, $matches)) {
         return null;
     }
-    $client = integrationClients()[$matches[1]] ?? null;
-    if (!$client || !hash_equals((string)($client['key_hash'] ?? ''), hash('sha256', $matches[2]))) {
+    $id = $matches[1];
+    $client = integrationClients()[$id] ?? null;
+    if (!$client || !in_array($permission, $client['permissions'] ?? [], true)) {
         return null;
     }
-    if (!in_array($permission, $client['permissions'] ?? [], true)) {
+
+    $digest = $client['key_hash'] ?? '';
+    if (empty($client['managed']) && in_array($permission, ['sso.browser_session', 'sso.exchange'], true)) {
+        $check = getDBConnection()->prepare('SELECT setting_value FROM system_settings WHERE setting_key=?');
+        $check->execute([fileSsoKeySetting($id)]);
+        $configuredDigest = $check->fetchColumn();
+        if ($configuredDigest !== false) {
+            $digest = $configuredDigest;
+        }
+    }
+    if (!hash_equals((string)$digest, hash('sha256', $matches[2]))) {
         return null;
     }
-    return ['id' => $matches[1]] + $client;
+    return ['id' => $id] + $client;
 }
 
 function isHttpsCallback(string $url): bool

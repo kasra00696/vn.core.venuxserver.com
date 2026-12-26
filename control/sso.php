@@ -81,11 +81,16 @@ function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
         $pdo->prepare("INSERT INTO sso_deliveries(client_id,subject,event,due_at)
             SELECT client_id,'','test',NOW() FROM sso_services WHERE client_id=? AND webhook<>'' AND enabled=1")
             ->execute([$_POST['test_hook']]);
-    } elseif (isset($_POST['prepare_file_key'])) {
+    } elseif (isset($_POST['prepare_file_key']) || isset($_POST['save_file_key'])) {
         $id = $_POST['client_id'] ?? null;
         $client = is_string($id) ? (integrationClients()[$id] ?? []) : [];
         if (!canPrepareFileSsoKey($client)) {
             throw new DomainException('سرویس ورود یکپارچه با تنظیمات فایل پیدا نشد.');
+        }
+        if (isset($_POST['save_file_key'])) {
+            saveFileSsoKey($pdo, $id, $_POST['file_sso_key'] ?? null, $adminId);
+            header('Location: sso.php?tab=clients&key_saved=1', true, 303);
+            exit;
         }
         $secret = bin2hex(random_bytes(32));
     } else {
@@ -161,10 +166,11 @@ require __DIR__.'/layout_header.php';
 <?php if ($secret): ?><section>کلید جدید <?= $esc($_POST['client_id']) ?> را اکنون ذخیره کنید. فقط یک بار نمایش داده می‌شود.
 <input readonly aria-label="کلید سرویس" id="service-secret" dir="ltr" value="<?= $esc($secret) ?>">
 <?php if (isset($_POST['prepare_file_key'])): ?>
-<p>کلید آماده شده است. برای فعال‌سازی، کلید را در تنظیم خصوصی سایت مشتری و هش زیر را در <code>key_hash</code> همین سرویس در <code>config/integrations.local.php</code> ثبت کنید.</p>
+<p>برای فعال‌سازی، همین کلید را در «ثبت کلید ورود» این سرویس در Core و سپس در تنظیمات ورود یکپارچهٔ سایت مشتری ثبت کنید.</p>
 <label>هش کلید جدید<input readonly dir="ltr" value="<?= $esc(hash('sha256', $secret)) ?>"></label>
 <?php endif ?>
 </section>
+<?php elseif (isset($_GET['key_saved'])): ?><section role="status">کلید ورود سرویس ثبت شد. همین کلید را در پنل سایت مشتری بررسی و ذخیره کنید.</section>
 <?php elseif (isset($_GET['saved'])): ?><section>درخواست ثبت شد.</section><?php endif ?>
 <?php if ($tab==='overview'): ?>
 <div class="toolbar"><h2>فعالیت حساب‌ها</h2><div class="range">
@@ -232,10 +238,19 @@ require __DIR__.'/layout_header.php';
 <pre dir="ltr"><?= $esc("require 'VenuxIdentity.php';\n\$auth = new VenuxIdentity(".var_export((string)$id,true).", ".var_export($callback,true).", getenv('VENUX_SECRET'));\n\$auth->start();") ?></pre>
 </details>
 <?php if (canPrepareFileSsoKey($client)): ?>
+<details><summary>ثبت کلید ورود</summary>
+<form method="post">
+<input type="hidden" name="client_id" value="<?= $esc($id) ?>">
+<p>خود کلید سرویس را وارد کنید. Core هش آن را ذخیره می‌کند و کلید ورود قبلی را جایگزین می‌کند.</p>
+<label>کلید ورود سرویس<input type="password" name="file_sso_key" dir="ltr" autocomplete="new-password" required pattern="[0-9a-f]{64}" maxlength="64"></label>
+<?php confirmSsoAdmin($csrfToken) ?>
+<button type="submit" name="save_file_key" value="1">ذخیرهٔ کلید ورود</button>
+</form>
+</details>
 <details><summary>آماده‌سازی کلید جدید</summary>
 <form method="post">
 <input type="hidden" name="client_id" value="<?= $esc($id) ?>">
-<p>کلید و هش آن پس از تأیید مدیر نمایش داده می‌شوند. فعال‌سازی از طریق تنظیمات خصوصی دو سایت انجام می‌شود.</p>
+<p>کلید پس از تأیید مدیر نمایش داده می‌شود. سپس همان کلید را در پنل هر دو سایت ثبت کنید.</p>
 <?php confirmSsoAdmin($csrfToken) ?>
 <button type="submit" name="prepare_file_key" value="1">تولید و نمایش کلید</button>
 </form>

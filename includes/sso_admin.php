@@ -1,6 +1,25 @@
 <?php
 if (!defined('VENUX_CORE')) exit;
 
+function saveFileSsoKey(PDO $pdo, string $id, #[\SensitiveParameter] mixed $input, int $admin): void
+{
+    $key = is_string($input) ? trim($input) : '';
+    if (!preg_match('/^[a-f0-9]{64}$/D', $key)) {
+        throw new DomainException('کلید سرویس باید ۶۴ کاراکتر از 0 تا 9 و a تا f باشد.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO system_settings (setting_key, setting_value, updated_at) VALUES (?, ?, NOW())
+            ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_at=NOW()')
+            ->execute([fileSsoKeySetting($id), hash('sha256', $key)]);
+        ssoEvent($pdo, $id, 'key.updated', 'admin-'.$admin);
+        $pdo->commit();
+    } finally {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+    }
+}
+
 function saveSsoService(PDO $pdo, array $input, int $admin): ?string
 {
     foreach (['client_id','label','callbacks','webhook','revision','days'] as $field) {
