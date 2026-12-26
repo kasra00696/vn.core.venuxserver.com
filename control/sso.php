@@ -75,6 +75,13 @@ function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
         $pdo->prepare("INSERT INTO sso_deliveries(client_id,subject,event,due_at)
             SELECT client_id,'','test',NOW() FROM sso_services WHERE client_id=? AND webhook<>'' AND enabled=1")
             ->execute([$_POST['test_hook']]);
+    } elseif (isset($_POST['prepare_file_key'])) {
+        $id = $_POST['client_id'] ?? null;
+        $client = is_string($id) ? (integrationClients()[$id] ?? []) : [];
+        if (empty($client['sso_callbacks']) || empty($client['key_hash']) || !empty($client['managed'])) {
+            throw new DomainException('سرویس ورود یکپارچه با تنظیمات فایل پیدا نشد.');
+        }
+        $secret = bin2hex(random_bytes(32));
     } else {
         $secret = saveSsoService($pdo,$_POST,$adminId);
     }
@@ -146,7 +153,12 @@ require __DIR__.'/layout_header.php';
 </nav>
 <?php if ($error): ?><section role="alert"><?= $esc($error) ?></section><?php endif ?>
 <?php if ($secret): ?><section>کلید جدید <?= $esc($_POST['client_id']) ?> را اکنون ذخیره کنید. فقط یک بار نمایش داده می‌شود.
-<input readonly aria-label="کلید سرویس" id="service-secret" dir="ltr" value="<?= $esc($secret) ?>"></section>
+<input readonly aria-label="کلید سرویس" id="service-secret" dir="ltr" value="<?= $esc($secret) ?>">
+<?php if (isset($_POST['prepare_file_key'])): ?>
+<p>کلید آماده شده است. برای فعال‌سازی، کلید را در تنظیم خصوصی سایت مشتری و هش زیر را در <code>key_hash</code> همین سرویس در <code>config/integrations.local.php</code> ثبت کنید. تا آن زمان کلید فعلی فعال است.</p>
+<label>هش کلید جدید<input readonly dir="ltr" value="<?= $esc(hash('sha256', $secret)) ?>"></label>
+<?php endif ?>
+</section>
 <?php elseif (isset($_GET['saved'])): ?><section>درخواست ثبت شد.</section><?php endif ?>
 <?php if ($tab==='overview'): ?>
 <div class="toolbar"><h2>فعالیت حساب‌ها</h2><div class="range">
@@ -213,6 +225,16 @@ require __DIR__.'/layout_header.php';
 <?php endforeach ?>
 <pre dir="ltr"><?= $esc("require 'VenuxIdentity.php';\n\$auth = new VenuxIdentity(".var_export((string)$id,true).", ".var_export($callback,true).", getenv('VENUX_SECRET'));\n\$auth->start();") ?></pre>
 </details>
+<?php if (empty($client['managed']) && !empty($client['key_hash'])): ?>
+<details><summary>آماده‌سازی کلید جدید</summary>
+<form method="post">
+<input type="hidden" name="client_id" value="<?= $esc($id) ?>">
+<p>کلید و هش آن پس از تأیید مدیر نمایش داده می‌شوند. فعال‌سازی از طریق تنظیمات خصوصی دو سایت انجام می‌شود.</p>
+<?php confirmSsoAdmin($csrfToken) ?>
+<button type="submit" name="prepare_file_key" value="1">تولید و نمایش کلید</button>
+</form>
+</details>
+<?php endif ?>
 <?php endforeach ?></section>
 <?php endif ?>
 <?php function confirmSsoAdmin(string $csrf): void { ?>
