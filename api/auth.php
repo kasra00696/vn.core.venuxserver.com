@@ -26,7 +26,7 @@ $input = apiRequestBody();
 $data = array_replace($_GET, $input);
 $action = $data['action'] ?? '';
 if (!is_string($action)) apiError(400, 'عملیات احراز هویت نامعتبر است.');
-if (in_array($action, ['login', 'register', 'update_profile', 'logout', 'exchange_code',
+if (in_array($action, ['login', 'register', 'service_check', 'update_profile', 'logout', 'exchange_code',
         'sms_request', 'sms_verify', 'email_request', 'email_verify'], true)
     && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -59,6 +59,15 @@ if (in_array($action, ['login','register'], true) && str_starts_with(coreAuthori
     if (!$service) apiError(401, 'سرویس مجاز نیست.');
 }
 switch ($action) {
+    case 'service_check':
+        $service = integrationClient('sso.browser_session');
+        if (!$service) apiError(401, 'سرویس مجاز نیست.');
+        $redirect = $input['redirect_uri'] ?? '';
+        if (!is_string($redirect) || !ssoBrowserHandoffAllowed($service, $redirect)
+            || ssoPkceClient($service['id']) === null) {
+            apiError(403, 'نشانی بازگشت ورود برای این سرویس مجاز نیست.');
+        }
+        apiResponse(200, ['success' => true]);
     case 'sms_request':
     case 'sms_verify':
         $service = integrationClient('sso.browser_session');
