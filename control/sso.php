@@ -57,6 +57,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     }
 }
 
+function canPrepareFileSsoKey(array $client): bool
+{
+    return empty($client['managed']) && !empty($client['sso_callbacks'])
+        && (!empty($client['key_hash']) || in_array('sso.browser_session', $client['permissions'] ?? [], true));
+}
+
 function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
 {
     $adminId = (int)$admin['id'];
@@ -78,7 +84,7 @@ function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
     } elseif (isset($_POST['prepare_file_key'])) {
         $id = $_POST['client_id'] ?? null;
         $client = is_string($id) ? (integrationClients()[$id] ?? []) : [];
-        if (empty($client['sso_callbacks']) || empty($client['key_hash']) || !empty($client['managed'])) {
+        if (!canPrepareFileSsoKey($client)) {
             throw new DomainException('سرویس ورود یکپارچه با تنظیمات فایل پیدا نشد.');
         }
         $secret = bin2hex(random_bytes(32));
@@ -155,7 +161,7 @@ require __DIR__.'/layout_header.php';
 <?php if ($secret): ?><section>کلید جدید <?= $esc($_POST['client_id']) ?> را اکنون ذخیره کنید. فقط یک بار نمایش داده می‌شود.
 <input readonly aria-label="کلید سرویس" id="service-secret" dir="ltr" value="<?= $esc($secret) ?>">
 <?php if (isset($_POST['prepare_file_key'])): ?>
-<p>کلید آماده شده است. برای فعال‌سازی، کلید را در تنظیم خصوصی سایت مشتری و هش زیر را در <code>key_hash</code> همین سرویس در <code>config/integrations.local.php</code> ثبت کنید. تا آن زمان کلید فعلی فعال است.</p>
+<p>کلید آماده شده است. برای فعال‌سازی، کلید را در تنظیم خصوصی سایت مشتری و هش زیر را در <code>key_hash</code> همین سرویس در <code>config/integrations.local.php</code> ثبت کنید.</p>
 <label>هش کلید جدید<input readonly dir="ltr" value="<?= $esc(hash('sha256', $secret)) ?>"></label>
 <?php endif ?>
 </section>
@@ -225,7 +231,7 @@ require __DIR__.'/layout_header.php';
 <?php endforeach ?>
 <pre dir="ltr"><?= $esc("require 'VenuxIdentity.php';\n\$auth = new VenuxIdentity(".var_export((string)$id,true).", ".var_export($callback,true).", getenv('VENUX_SECRET'));\n\$auth->start();") ?></pre>
 </details>
-<?php if (empty($client['managed']) && !empty($client['key_hash'])): ?>
+<?php if (canPrepareFileSsoKey($client)): ?>
 <details><summary>آماده‌سازی کلید جدید</summary>
 <form method="post">
 <input type="hidden" name="client_id" value="<?= $esc($id) ?>">
