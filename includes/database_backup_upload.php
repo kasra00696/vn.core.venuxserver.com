@@ -4,8 +4,8 @@ if (!defined('VENUX_CORE')) {
     exit;
 }
 
-const CORE_BACKUP_UPLOAD_LIMIT = 512 * 1024 * 1024;
-const CORE_BACKUP_CHUNK_LIMIT = 256 * 1024;
+const CORE_BACKUP_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024;
+const CORE_BACKUP_CHUNK_LIMIT = 1024 * 1024;
 const CORE_BACKUP_UPLOAD_TTL = 3600;
 
 function coreBackupDiscardUpload(): void
@@ -33,7 +33,15 @@ function coreBackupHandleUpload(int $adminId, string $step): array
             'options' => ['min_range' => 1, 'max_range' => CORE_BACKUP_UPLOAD_LIMIT],
         ]);
         if ($size === false) {
-            throw new CoreBackupException('فایل باید بزرگ‌تر از صفر و حداکثر ۵۱۲ مگابایت باشد.');
+            throw new CoreBackupException('فایل باید بزرگ‌تر از صفر و حداکثر ۲ گیگابایت باشد.');
+        }
+        $fileKey = $_POST['file_key'] ?? null;
+        if (!is_string($fileKey) || !preg_match('/\A[a-f0-9]{64}\z/', $fileKey)) {
+            throw new CoreBackupException('شناسهٔ فایل نامعتبر است.');
+        }
+        if ($upload && ($upload['file_key'] ?? null) === $fileKey && $upload['size'] === $size
+            && is_file($upload['path'])) {
+            return ['id' => $upload['id'], 'offset' => $upload['offset']];
         }
         coreBackupDiscardUpload();
         $prefix = 'venux-backup-' . substr(hash('sha256', __DIR__), 0, 12) . '-';
@@ -53,31 +61,53 @@ function coreBackupHandleUpload(int $adminId, string $step): array
             'admin' => $adminId,
             'path' => $path,
             'size' => $size,
+            'file_key' => $fileKey,
             'offset' => 0,
             'updated' => time(),
         ];
-        return ['id' => $id];
+        return ['id' => $id, 'offset' => 0];
     }
 
-    if (!$upload || ($_SERVER['HTTP_X_BACKUP_UPLOAD_ID'] ?? '') !== $upload['id']) {
+    if (!$upload || ($_POST['upload_id'] ?? '') !== $upload['id']) {
         throw new CoreBackupException('بارگذاری فعال پیدا نشد. فایل را دوباره انتخاب و ارسال کنید.');
     }
-    if ($step === 'abort') {
-        coreBackupDiscardUpload();
-        return [];
-    }
     if ($step === 'chunk') {
-        $offset = $_SERVER['HTTP_X_BACKUP_OFFSET'] ?? '';
-        if ($offset !== (string)$upload['offset']) {
+        $offset = filter_var($_POST['offset'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($offset === false || $offset > $upload['offset']) {
             throw new CoreBackupException('ترتیب دریافت بخش‌های فایل به هم خورده است.');
         }
-        $data = file_get_contents('php://input', false, null, 0, CORE_BACKUP_CHUNK_LIMIT + 1);
+        if ($offset < $upload['offset']) {
+            return ['offset' => $upload['offset']];
+        }
+        $part = $_FILES['backup_part'] ?? [];
+        if (in_array($part['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            http_response_code(413);
+            throw new CoreBackupException('بخش فایل از سقف بارگذاری PHP بزرگ‌تر است.');
+        }
+        if (($part['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($part['tmp_name'])) {
+            throw new CoreBackupException('سرور نتوانست بخش فایل را دریافت کند. وضعیت فضای موقت PHP را بررسی کنید.');
+        }
+        $data = @file_get_contents($part['tmp_name'], false, null, 0, CORE_BACKUP_CHUNK_LIMIT + 1);
         $length = is_string($data) ? strlen($data) : 0;
         if (!$length || $length > CORE_BACKUP_CHUNK_LIMIT || $upload['offset'] + $length > $upload['size']) {
             throw new CoreBackupException('اندازهٔ بخش دریافت‌شده نامعتبر است.');
         }
-        if (@file_put_contents($upload['path'], $data, FILE_APPEND) !== $length) {
-            coreBackupDiscardUpload();
+        $target = @fopen($upload['path'], 'r+b');
+        if ($target === false) {
+            throw new CoreBackupException('فایل موقت بارگذاری پیدا نشد.');
+        }
+        try {
+            $storedSize = fstat($target)['size'] ?? -1;
+            // A request interrupted after writing may leave bytes beyond the saved offset.
+            $written = $storedSize >= $offset
+                && fseek($target, $offset) === 0
+                && ($storedSize === $offset || ftruncate($target, $offset))
+                && @fwrite($target, $data) === $length
+                && fflush($target);
+        } finally {
+            fclose($target);
+        }
+        if (!$written) {
             throw new CoreBackupException('ذخیرهٔ بخش فایل روی سرور ممکن نشد. فضای موقت سرور را بررسی کنید.');
         }
         $upload['offset'] += $length;
@@ -96,6 +126,10 @@ function coreBackupHandleUpload(int $adminId, string $step): array
         if (($stat['size'] ?? null) !== $upload['size']) {
             throw new CoreBackupException('فایل موقت کامل نیست یا سرور نتوانست آن را بخواند.');
         }
+        if (function_exists('set_time_limit')) {
+            set_time_limit(0);
+        }
+        ignore_user_abort(true);
         coreBackupRestore(coreBackupConnection(), $stream);
         $_SESSION['health_backup_message'] = 'داده‌های پایگاه داده با موفقیت بازیابی شدند.';
         return [];

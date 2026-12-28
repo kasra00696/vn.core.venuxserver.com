@@ -141,9 +141,17 @@ function coreBackupRestore(PDO $pdo, $stream): void
         throw new CoreBackupException('ساختار فایل پشتیبان با جدول‌ها و ستون‌های این پایگاه داده هم‌خوانی ندارد.');
     }
 
-    $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-    $pdo->beginTransaction();
+    $lockName = hash('sha256', 'venux-restore:' . $pdo->query('SELECT DATABASE()')->fetchColumn());
+    $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+    $lock->execute([$lockName]);
+    $acquired = (int)$lock->fetchColumn() === 1;
+    $lock->closeCursor();
+    if (!$acquired) {
+        throw new CoreBackupException('بازیابی دیگری در حال اجرا است.');
+    }
     try {
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $pdo->beginTransaction();
         foreach (array_reverse(array_keys($schema)) as $table) {
             $pdo->exec('DELETE FROM ' . coreBackupIdentifier($table));
         }
@@ -191,5 +199,6 @@ function coreBackupRestore(PDO $pdo, $stream): void
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
+        $pdo->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
     }
 }

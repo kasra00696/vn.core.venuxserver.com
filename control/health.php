@@ -19,21 +19,21 @@ requireAdminPermission('settings.manage');
 $currentAdmin = getCurrentAdmin();
 $canManageDatabaseBackup = ($currentAdmin['role'] ?? '') === 'super_admin';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['backup_upload'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['maintenance_action'] ?? '') === 'upload_backup_part') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     try {
-        if (!$canManageDatabaseBackup || !verifyCsrfToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+        if (!$canManageDatabaseBackup || !verifyCsrfToken($_POST['csrf_token'] ?? '')) {
             http_response_code(403);
             throw new CoreBackupException('مجوز یا اعتبار نشست برای بازیابی پایگاه داده کافی نیست.');
         }
-        $step = $_GET['backup_upload'];
-        if (!is_string($step) || !in_array($step, ['start', 'chunk', 'finish', 'abort'], true)) {
+        $step = $_POST['upload_step'] ?? null;
+        if (!is_string($step) || !in_array($step, ['start', 'chunk', 'finish'], true)) {
             throw new CoreBackupException('مرحلهٔ بارگذاری نامعتبر است.');
         }
         echo json_encode(['success' => true] + coreBackupHandleUpload((int)$currentAdmin['id'], $step), JSON_UNESCAPED_UNICODE);
     } catch (CoreBackupException $e) {
-        if (http_response_code() !== 403) {
+        if (!in_array(http_response_code(), [403, 413], true)) {
             http_response_code(400);
         }
         echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
@@ -430,6 +430,7 @@ require __DIR__.'/operations_panel.php';
             <input type="hidden" name="maintenance_action" value="restore_database">
             <label for="databaseBackup" class="block text-sm font-bold">فایل پشتیبان</label>
             <input id="databaseBackup" type="file" name="database_backup" accept=".jsonl,application/x-ndjson" required class="block w-full text-sm">
+            <p class="text-sm text-slate-600 dark:text-slate-400">حداکثر ۲ گیگابایت. اگر اتصال قطع شد، در همان نشست دوباره همین فایل را انتخاب کنید تا بارگذاری ادامه پیدا کند.</p>
             <label class="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
                 <input type="checkbox" name="confirm_restore" value="1" required class="mt-1">
                 تأیید می‌کنم که داده‌های فعلی با محتوای فایل جایگزین شوند.
@@ -451,24 +452,29 @@ require __DIR__.'/operations_panel.php';
                 if (button.disabled) return;
                 const file = form.elements.database_backup.files[0];
                 if (!file || file.size === 0 || file.size > maxSize) {
-                    status.textContent = 'فایل باید بزرگ‌تر از صفر و حداکثر ۵۱۲ مگابایت باشد.';
+                    status.textContent = 'فایل باید بزرگ‌تر از صفر و حداکثر ۲ گیگابایت باشد.';
                     return;
                 }
 
                 let uploadId;
-                const request = async (step, body, headers = {}) => {
-                    const response = await fetch('health.php?backup_upload=' + step, {
-                        method: 'POST',
-                        body,
-                        headers: {
-                            'X-CSRF-Token': form.elements.csrf_token.value,
-                            ...(uploadId ? {'X-Backup-Upload-Id': uploadId} : {}),
-                            ...headers
-                        }
-                    });
+                const request = async (step, fields = {}) => {
+                    const body = new FormData();
+                    body.set('maintenance_action', 'upload_backup_part');
+                    body.set('upload_step', step);
+                    body.set('csrf_token', form.elements.csrf_token.value);
+                    if (uploadId) body.set('upload_id', uploadId);
+                    for (const [name, value] of Object.entries(fields)) {
+                        if (value instanceof Blob) body.set(name, value, 'part.bin');
+                        else body.set(name, value);
+                    }
+                    const response = await fetch(form.action, {method: 'POST', body});
+                    if (response.redirected) throw new Error('نشست مدیریت منقضی شده است. دوباره وارد پنل شوید.');
                     const result = await response.json().catch(() => null);
                     if (!response.ok || !result?.success) {
-                        throw new Error(result?.message || 'پاسخ بارگذاری از سرور دریافت نشد (HTTP ' + response.status + ').');
+                        const error = new Error(result?.message || 'میزبان درخواست بارگذاری را نپذیرفت (HTTP ' + response.status + ').');
+                        error.reduceChunk = response.status === 413 || (!result && [200, 400, 403].includes(response.status));
+                        error.retry = response.status >= 500;
+                        throw error;
                     }
                     return result;
                 };
@@ -476,26 +482,49 @@ require __DIR__.'/operations_panel.php';
                 button.disabled = true;
                 status.textContent = 'در حال شروع بارگذاری…';
                 try {
-                    const start = await request('start', new URLSearchParams({
+                    const sample = new Blob([
+                        JSON.stringify([file.name, file.size, file.lastModified]),
+                        file.slice(0, 65536), file.slice(-65536)
+                    ]);
+                    const digest = await crypto.subtle.digest('SHA-256', await sample.arrayBuffer());
+                    const fileKey = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+                    const start = await request('start', {
                         size: file.size,
+                        file_key: fileKey,
                         confirm_restore: form.elements.confirm_restore.checked ? '1' : '0'
-                    }));
+                    });
                     uploadId = start.id;
-                    for (let offset = 0; offset < file.size; offset += chunkSize) {
-                        const end = Math.min(file.size, offset + chunkSize);
-                        const result = await request('chunk', file.slice(offset, end), {
-                            'Content-Type': 'application/octet-stream',
-                            'X-Backup-Offset': offset
-                        });
-                        if (result.offset !== end) throw new Error('سرور دریافت کامل بخش فایل را تأیید نکرد.');
-                        status.textContent = 'بارگذاری فایل: ' + Math.floor(end * 100 / file.size) + '٪';
+                    let offset = start.offset;
+                    let partSize = chunkSize;
+                    let retries = 0;
+                    while (offset < file.size) {
+                        const end = Math.min(file.size, offset + partSize);
+                        try {
+                            const result = await request('chunk', {offset, backup_part: file.slice(offset, end)});
+                            if (!Number.isSafeInteger(result.offset) || result.offset < end || result.offset > file.size) {
+                                throw new Error('سرور دریافت کامل بخش فایل را تأیید نکرد.');
+                            }
+                            offset = result.offset;
+                            retries = 0;
+                            status.textContent = 'بارگذاری فایل: ' + Math.floor(offset * 100 / file.size) + '٪';
+                        } catch (error) {
+                            if (error.reduceChunk && partSize > 32 * 1024) {
+                                partSize /= 2;
+                                continue;
+                            }
+                            if ((error.retry || error instanceof TypeError) && retries < 3) {
+                                retries++;
+                                await new Promise(resolve => setTimeout(resolve, retries * 1000));
+                                continue;
+                            }
+                            throw error;
+                        }
                     }
                     status.textContent = 'فایل دریافت شد. در حال بررسی و بازیابی…';
                     await request('finish');
                     window.location.replace('health.php');
                 } catch (error) {
                     status.textContent = error.message || 'ارتباط با سرور قطع شد. دوباره تلاش کنید.';
-                    if (uploadId) await request('abort').catch(() => {});
                     button.disabled = false;
                 }
             });
