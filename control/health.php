@@ -13,26 +13,81 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 require_once __DIR__ . '/../includes/schema_migrations.php';
 require_once __DIR__ . '/../includes/display.php';
+require_once __DIR__ . '/../includes/database_backup.php';
 requireAdminPermission('settings.manage');
 $currentAdmin = getCurrentAdmin();
+$canManageDatabaseBackup = ($currentAdmin['role'] ?? '') === 'super_admin';
 
 if (!isset($pdo) || !$pdo) {
     $pdo = getDBConnection();
 }
 
-$actionMsg = '';
+$actionMsg = $canManageDatabaseBackup ? ($_SESSION['health_backup_message'] ?? '') : '';
+unset($_SESSION['health_backup_message']);
 $actionErr = '';
 
 // اجرای عملیات نگهداری و بهینه‌سازی
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
+    if ($canManageDatabaseBackup && isset($_GET['database_restore']) && empty($_POST) && empty($_FILES)) {
+        $actionErr = 'فایل دریافت نشد. محدودیت اندازهٔ بارگذاری PHP و سرور را بررسی کنید.';
+    } elseif (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         $actionErr = 'خطای امنیتی CSRF: توکن امنیتی نامعتبر یا منقضی شده است. لطفاً صفحه را تازه‌سازی نمایید.';
     } elseif (!hasAdminPermission('settings.manage') && ($currentAdmin['role'] ?? '') !== 'super_admin') {
         $actionErr = 'شما مجوز اجرای عملیات نگهداری پایگاه داده را ندارید.';
     } else {
         $action = $_POST['maintenance_action'] ?? '';
 
-        if ($action === 'sync_schema') {
+        if (in_array($action, ['download_database', 'restore_database'], true)) {
+            if (!$canManageDatabaseBackup) {
+                http_response_code(403);
+                $actionErr = 'دانلود و بازیابی پایگاه داده فقط برای مدیر کل در دسترس است.';
+            } else {
+                $stream = null;
+                try {
+                    if ($action === 'download_database') {
+                        $stream = tmpfile();
+                        if ($stream === false) {
+                            throw new CoreBackupException('ساخت فایل موقت پشتیبان ممکن نیست.');
+                        }
+                        coreBackupExport(coreBackupConnection(), $stream);
+                        rewind($stream);
+                        session_write_close();
+                        header('Content-Type: application/octet-stream');
+                        header('Content-Disposition: attachment; filename="venux-core-' . gmdate('Y-m-d-His') . '.jsonl"');
+                        header('Cache-Control: no-store');
+                        header('X-Content-Type-Options: nosniff');
+                        fpassthru($stream);
+                    } else {
+                        $upload = $_FILES['database_backup'] ?? [];
+                        if (($_POST['confirm_restore'] ?? '') !== '1') {
+                            throw new CoreBackupException('جایگزینی داده‌های فعلی را تأیید کنید.');
+                        }
+                        if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'])) {
+                            throw new CoreBackupException('بارگذاری فایل کامل نشد. فایل و محدودیت اندازهٔ بارگذاری را بررسی کنید.');
+                        }
+                        $stream = fopen($upload['tmp_name'], 'rb');
+                        if ($stream === false) {
+                            throw new CoreBackupException('خواندن فایل بارگذاری‌شده ممکن نیست.');
+                        }
+                        coreBackupRestore(coreBackupConnection(), $stream);
+                        $_SESSION['health_backup_message'] = 'داده‌های پایگاه داده با موفقیت بازیابی شدند.';
+                        header('Location: health.php', true, 303);
+                    }
+                } catch (CoreBackupException $e) {
+                    $actionErr = $e->getMessage();
+                } catch (Throwable $e) {
+                    error_log('Core database backup operation failed (' . get_class($e) . ', ' . $e->getCode() . ')');
+                    $actionErr = 'عملیات پشتیبان‌گیری یا بازیابی کامل نشد. گزارش خطای سرور را بررسی کنید.';
+                } finally {
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
+                }
+                if ($actionErr === '') {
+                    exit;
+                }
+            }
+        } elseif ($action === 'sync_schema') {
             try {
                 $pending = corePendingMigrations($pdo);
                 if ($pending) {
@@ -322,6 +377,33 @@ require __DIR__.'/operations_panel.php';
     <div role="alert" class="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-sm">
         <?= htmlspecialchars($actionErr); ?>
     </div>
+<?php endif; ?>
+
+<?php if ($canManageDatabaseBackup): ?>
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6" aria-label="پشتیبان‌گیری و بازیابی پایگاه داده">
+        <form method="post" action="health.php" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+            <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100">دانلود پشتیبان پایگاه داده</h2>
+            <p class="text-sm text-slate-600 dark:text-slate-400">داده‌های همهٔ جدول‌ها در فایل JSONL ذخیره می‌شوند. فایل حاوی اطلاعات حساس است و باید در محل امن نگهداری شود.</p>
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="submit" name="maintenance_action" value="download_database" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold">
+                دانلود فایل پشتیبان
+            </button>
+        </form>
+
+        <form method="post" action="health.php?database_restore=1" enctype="multipart/form-data" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+            <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100">بارگذاری و بازیابی پایگاه داده</h2>
+            <p class="text-sm text-slate-600 dark:text-slate-400">فایل JSONL همین ابزار را از یک پایگاه دادهٔ هم‌ساختار انتخاب کنید. پیش از بازیابی یک پشتیبان بگیرید. پس از بازیابی ممکن است لازم باشد با حساب مدیر موجود در فایل وارد شوید.</p>
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+            <input type="hidden" name="maintenance_action" value="restore_database">
+            <label for="databaseBackup" class="block text-sm font-bold">فایل پشتیبان</label>
+            <input id="databaseBackup" type="file" name="database_backup" accept=".jsonl,application/x-ndjson" required class="block w-full text-sm">
+            <label class="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+                <input type="checkbox" name="confirm_restore" value="1" required class="mt-1">
+                تأیید می‌کنم که داده‌های فعلی با محتوای فایل جایگزین شوند.
+            </label>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-rose-700 text-white text-sm font-bold">بارگذاری و بازیابی</button>
+        </form>
+    </section>
 <?php endif; ?>
 
 <!-- هدر و نوار شاخص سلامت سیستم -->
