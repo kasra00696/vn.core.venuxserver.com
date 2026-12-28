@@ -107,7 +107,10 @@ function coreBackupExport(PDO $pdo, $stream): void
     $pdo->beginTransaction();
     try {
         coreBackupWrite($stream, ['venux-core-backup', 1, $schema]);
-        $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        $bufferedQuery = PHP_VERSION_ID >= 80400
+            ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY
+            : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+        $pdo->setAttribute($bufferedQuery, false);
         $count = 0;
         foreach ($schema as $table => $fields) {
             $columns = coreBackupColumns($fields);
