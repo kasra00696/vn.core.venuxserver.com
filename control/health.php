@@ -14,9 +14,36 @@ require_once __DIR__ . '/../core/ModuleManager.php';
 require_once __DIR__ . '/../includes/schema_migrations.php';
 require_once __DIR__ . '/../includes/display.php';
 require_once __DIR__ . '/../includes/database_backup.php';
+require_once __DIR__ . '/../includes/database_backup_upload.php';
 requireAdminPermission('settings.manage');
 $currentAdmin = getCurrentAdmin();
 $canManageDatabaseBackup = ($currentAdmin['role'] ?? '') === 'super_admin';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['backup_upload'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    try {
+        if (!$canManageDatabaseBackup || !verifyCsrfToken($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+            http_response_code(403);
+            throw new CoreBackupException('مجوز یا اعتبار نشست برای بازیابی پایگاه داده کافی نیست.');
+        }
+        $step = $_GET['backup_upload'];
+        if (!is_string($step) || !in_array($step, ['start', 'chunk', 'finish', 'abort'], true)) {
+            throw new CoreBackupException('مرحلهٔ بارگذاری نامعتبر است.');
+        }
+        echo json_encode(['success' => true] + coreBackupHandleUpload((int)$currentAdmin['id'], $step), JSON_UNESCAPED_UNICODE);
+    } catch (CoreBackupException $e) {
+        if (http_response_code() !== 403) {
+            http_response_code(400);
+        }
+        echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        http_response_code(500);
+        error_log('Core database backup upload failed (' . get_class($e) . ', ' . $e->getCode() . ')');
+        echo json_encode(['success' => false, 'message' => 'بازیابی کامل نشد. گزارش خطای سرور را بررسی کنید.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
 
 if (!isset($pdo) || !$pdo) {
     $pdo = getDBConnection();
@@ -63,7 +90,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             throw new CoreBackupException('جایگزینی داده‌های فعلی را تأیید کنید.');
                         }
                         if (($upload['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'])) {
-                            throw new CoreBackupException('بارگذاری فایل کامل نشد. فایل و محدودیت اندازهٔ بارگذاری را بررسی کنید.');
+                            throw new CoreBackupException(match ($upload['error'] ?? null) {
+                                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'اندازهٔ فایل از سقف بارگذاری مستقیم بیشتر است. صفحه را تازه‌سازی کنید تا فایل به‌صورت بخش‌بندی‌شده ارسال شود.',
+                                UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'PHP نتوانست فایل را در فضای موقت سرور ذخیره کند.',
+                                UPLOAD_ERR_EXTENSION => 'یکی از افزونه‌های PHP بارگذاری فایل را متوقف کرد.',
+                                UPLOAD_ERR_PARTIAL => 'فقط بخشی از فایل دریافت شد. دوباره تلاش کنید.',
+                                default => 'فایل قابل بازیابی دریافت نشد.',
+                            });
                         }
                         $stream = fopen($upload['tmp_name'], 'rb');
                         if ($stream === false) {
@@ -390,7 +423,7 @@ require __DIR__.'/operations_panel.php';
             </button>
         </form>
 
-        <form method="post" action="health.php?database_restore=1" enctype="multipart/form-data" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+        <form id="databaseRestoreForm" method="post" action="health.php?database_restore=1" enctype="multipart/form-data" class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
             <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100">بارگذاری و بازیابی پایگاه داده</h2>
             <p class="text-sm text-slate-600 dark:text-slate-400">فایل JSONL همین ابزار را از یک پایگاه دادهٔ هم‌ساختار انتخاب کنید. پیش از بازیابی یک پشتیبان بگیرید. پس از بازیابی ممکن است لازم باشد با حساب مدیر موجود در فایل وارد شوید.</p>
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
@@ -402,8 +435,72 @@ require __DIR__.'/operations_panel.php';
                 تأیید می‌کنم که داده‌های فعلی با محتوای فایل جایگزین شوند.
             </label>
             <button type="submit" class="px-4 py-2 rounded-xl bg-rose-700 text-white text-sm font-bold">بارگذاری و بازیابی</button>
+            <p id="databaseRestoreStatus" role="status" class="text-sm text-slate-600 dark:text-slate-400"></p>
         </form>
     </section>
+    <script>
+        (() => {
+            const form = document.getElementById('databaseRestoreForm');
+            const status = document.getElementById('databaseRestoreStatus');
+            const button = form.querySelector('button[type="submit"]');
+            const chunkSize = <?= CORE_BACKUP_CHUNK_LIMIT ?>;
+            const maxSize = <?= CORE_BACKUP_UPLOAD_LIMIT ?>;
+
+            form.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                if (button.disabled) return;
+                const file = form.elements.database_backup.files[0];
+                if (!file || file.size === 0 || file.size > maxSize) {
+                    status.textContent = 'فایل باید بزرگ‌تر از صفر و حداکثر ۵۱۲ مگابایت باشد.';
+                    return;
+                }
+
+                let uploadId;
+                const request = async (step, body, headers = {}) => {
+                    const response = await fetch('health.php?backup_upload=' + step, {
+                        method: 'POST',
+                        body,
+                        headers: {
+                            'X-CSRF-Token': form.elements.csrf_token.value,
+                            ...(uploadId ? {'X-Backup-Upload-Id': uploadId} : {}),
+                            ...headers
+                        }
+                    });
+                    const result = await response.json().catch(() => null);
+                    if (!response.ok || !result?.success) {
+                        throw new Error(result?.message || 'پاسخ بارگذاری از سرور دریافت نشد (HTTP ' + response.status + ').');
+                    }
+                    return result;
+                };
+
+                button.disabled = true;
+                status.textContent = 'در حال شروع بارگذاری…';
+                try {
+                    const start = await request('start', new URLSearchParams({
+                        size: file.size,
+                        confirm_restore: form.elements.confirm_restore.checked ? '1' : '0'
+                    }));
+                    uploadId = start.id;
+                    for (let offset = 0; offset < file.size; offset += chunkSize) {
+                        const end = Math.min(file.size, offset + chunkSize);
+                        const result = await request('chunk', file.slice(offset, end), {
+                            'Content-Type': 'application/octet-stream',
+                            'X-Backup-Offset': offset
+                        });
+                        if (result.offset !== end) throw new Error('سرور دریافت کامل بخش فایل را تأیید نکرد.');
+                        status.textContent = 'بارگذاری فایل: ' + Math.floor(end * 100 / file.size) + '٪';
+                    }
+                    status.textContent = 'فایل دریافت شد. در حال بررسی و بازیابی…';
+                    await request('finish');
+                    window.location.replace('health.php');
+                } catch (error) {
+                    status.textContent = error.message || 'ارتباط با سرور قطع شد. دوباره تلاش کنید.';
+                    if (uploadId) await request('abort').catch(() => {});
+                    button.disabled = false;
+                }
+            });
+        })();
+    </script>
 <?php endif; ?>
 
 <!-- هدر و نوار شاخص سلامت سیستم -->
