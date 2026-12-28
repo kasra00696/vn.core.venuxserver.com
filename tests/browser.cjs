@@ -581,7 +581,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await checkoutReturn(systemTopup);
         assert.equal(await checkoutBalance(),300000);
 
-        const vnserverReturn = 'https://new.venuxserver.com/order/callback';
+        const vnserverReturn = 'https://venuxserver.com/order/callback';
         const scopeProbe = await request('api/system.php?resource=wallet',404,{
             method:'POST',headers:management,data:{action:'transaction_status',client_id:'vnserver',reference_id:'vnserver.missing'},
         });

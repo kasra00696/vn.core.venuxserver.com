@@ -2,13 +2,13 @@
 
 برای سرویس‌های جدید از [راهنمای کامل API و خروج سراسری](SSO_API_FA.md) و [نمونهٔ PHP](VenuxIdentity.php) استفاده کنید. تنظیمات زیر برای سرویس‌های مبتنی بر فایل است.
 
-Core نشانی بازگشت عمومی VStorage را با PKCE می‌پذیرد. برای کلاینت موجود `vnserver` که PKCE، مجوز تبادل و نشانی دقیق `https://new.venuxserver.com/auth/callback` را دارد، ساخت نشست از فرم فروش VPS روی همان نشانی فعال است. این مسیر از کلید سرویس موجود استفاده می‌کند. با `'first_party_browser_sso' => false` در ورودی محلی همان کلاینت می‌توانید این پیش‌فرض را غیرفعال کنید.
+Core نشانی بازگشت عمومی VStorage را با PKCE می‌پذیرد. برای کلاینت موجود `vnserver` که PKCE، مجوز تبادل و نشانی دقیق `https://venuxserver.com/auth/callback` را دارد، ساخت نشست از فرم فروش VPS روی همان نشانی فعال است. این مسیر از کلید سرویس موجود استفاده می‌کند. با `'first_party_browser_sso' => false` در ورودی محلی همان کلاینت می‌توانید این پیش‌فرض را غیرفعال کنید.
 
 برای سایت‌های بعدی، یک شناسهٔ مستقل با `sso.exchange`، `sso_pkce => true` و callback دقیق HTTPS در `config/integrations.local.php` ثبت کنید. اگر سایت فقط نشست موجود را می‌خواند، کلید سرویس لازم نیست. سایت در اولین بازدید بدون نشست محلی، مرورگر را در همان پنجره به بررسی Core می‌فرستد، سپس کد را با PKCE مبادله می‌کند و نشست محلی خودش را می‌سازد. در نبود نشست Core، سایت صفحهٔ مورد نظر را در حالت مهمان نمایش می‌دهد.
 
 ## تنظیمات Core
 
-در تنظیمات محلی کلاینت، مجوز `sso.exchange`، گزینهٔ `'sso_pkce' => true` و آدرس بازگشت دقیق در `sso_callbacks` لازم است. برای ساخت نشست Core از فرم سایت، مجوز `sso.browser_session` را اضافه کنید. برای بررسی پس‌زمینه، مبدأ دقیق سایت، برای نمونه `https://new.venuxserver.com`، باید در `sso_frame_origins` ثبت شود. مقدار شامل مسیر یا اسلش انتهایی نیست.
+در تنظیمات محلی کلاینت، مجوز `sso.exchange`، گزینهٔ `'sso_pkce' => true` و آدرس بازگشت دقیق در `sso_callbacks` لازم است. برای ساخت نشست Core از فرم سایت، مجوز `sso.browser_session` را اضافه کنید. برای بررسی پس‌زمینه، مبدأ دقیق سایت، برای نمونه `https://venuxserver.com`، باید در `sso_frame_origins` ثبت شود. مقدار شامل مسیر یا اسلش انتهایی نیست.
 
 مسیر `sso_session.php` سیاست `frame-ancestors` خودش را ارسال می‌کند. اگر Apache یا پراکسی هدر عمومی `X-Frame-Options: SAMEORIGIN` را تنظیم می‌کند، فقط همین مسیر را مطابق `.htaccess` نمونهٔ مخزن مستثنا کنید. این قابلیت از جداول موجود `sso_codes` و `user_browser_sessions` استفاده می‌کند.
 
@@ -28,7 +28,7 @@ Core نشانی بازگشت عمومی VStorage را با PKCE می‌پذیر�
    ```json
    {
      "browser_handoff": {
-       "redirect_uri": "https://new.venuxserver.com/auth/callback",
+       "redirect_uri": "https://venuxserver.com/auth/callback",
        "browser_challenge": "<challenge from the Core browser check>",
        "state": "<new site-generated state>"
      }

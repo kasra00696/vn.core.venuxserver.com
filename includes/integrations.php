@@ -22,7 +22,7 @@ function paymentIntegrationClient(string $id): array
 {
     $client = integrationClients()[$id] ?? [];
     if ($id === 'vnserver') {
-        $client['payment_callbacks'][] = 'https://new.venuxserver.com/order/callback';
+        $client['payment_callbacks'][] = 'https://venuxserver.com/order/callback';
     }
     return $client;
 }
@@ -39,7 +39,7 @@ function withVenuxBrowserClients(array $clients): array
     }
 
     $sales = $clients['vnserver'] ?? [];
-    $callback = 'https://new.venuxserver.com/auth/callback';
+    $callback = 'https://venuxserver.com/auth/callback';
     if (($sales['first_party_browser_sso'] ?? true) === true && ($sales['sso_pkce'] ?? false) === true
         && in_array('sso.exchange', $sales['permissions'] ?? [], true)
         && integrationCallbackAllowed($sales, 'sso_callbacks', $callback)

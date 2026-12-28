@@ -12,7 +12,7 @@ CoreExternalTransport::useTestAdapters(static function (string $url) {
         : ['code'=>100,'ref_id'=>654321];
     return [json_encode(['data'=>$data]),'',200];
 });
-[, $order] = issueInvoice($fresh,'vnserver',1,250000,'Direct purchase','https://new.venuxserver.com/order/callback','buy','buy','order');
+[, $order] = issueInvoice($fresh,'vnserver',1,250000,'Direct purchase','https://venuxserver.com/order/callback','buy','buy','order');
 $before = $fresh->query('SELECT balance_irr FROM wallets WHERE user_id=1')->fetchColumn();
 expect(verifyInvoicePayment($fresh,findInvoice($fresh,$order['invoice_num']))['status']==='paid','Direct purchase failed');
 expect($fresh->query('SELECT balance_irr FROM wallets WHERE user_id=1')->fetchColumn()===$before,'Direct purchase changed wallet');
