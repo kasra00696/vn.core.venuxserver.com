@@ -372,6 +372,11 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok((await unknownSms.json()).success && !fs.existsSync(smsCapture));
         const unknownLog = await request('control/sso.php?tab=events&q='+unknownSms.headers()['x-request-id'],200);
         assert.ok((await unknownLog.text()).includes('account_unavailable'));
+        const accountRequests = async response => {
+            const report = await request('control/sms.php?sms_request_trace='+response.headers()['x-request-id'],200);
+            return (await report.text()).split('<section id="sms-account-requests"')[1].split('</section>')[0];
+        };
+        assert.match(await accountRequests(unknownSms), /به کاوه‌نگار ارسال نشد/);
         const fileSmsRequest = await fileSms(fileTestPhone,200);
         const fileChallenge = await fileSmsRequest.json();
         const fileSmsEvents = await request('control/sso.php?tab=events&q='+fileSmsRequest.headers()['x-request-id'],200);
@@ -379,6 +384,16 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok(smsLogLink, 'The login request must link to the corresponding SMS log');
         const smsLogPage = await request('control/'+smsLogLink[1],200);
         assert.ok((await smsLogPage.text()).includes('12346'), 'The SMS log must show the delivery reference');
+        const pendingReport = await accountRequests(fileSmsRequest);
+        assert.match(pendingReport, /تحویل هنوز تأیید نشده/);
+        assert.match(pendingReport, /12346/);
+        await check('control/'+smsLogLink[1]);
+        const delivery = page.locator('form').filter({has:page.locator('[name=check_sms_delivery]')});
+        await request('control/sms.php',303,{method:'POST',form:{
+            csrf_token:await delivery.locator('[name=csrf_token]').inputValue(),
+            check_sms_delivery:await delivery.locator('[name=check_sms_delivery]').getAttribute('value'),
+        }});
+        assert.match(await accountRequests(fileSmsRequest), /تحویل‌شده/);
         const fileProof = fs.readFileSync(smsCapture,'utf8');
         const fileCallback = 'https://venuxserver.com/auth/callback';
         const fileState = randomBytes(32).toString('hex');
@@ -410,12 +425,16 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok(!fs.existsSync(smsCapture));
         const limitedLog = await request('control/sso.php?tab=events&status=failed&q='+publicRecovery.headers()['x-request-id'],200);
         assert.ok((await limitedLog.text()).includes('ip_limited'));
+        const blockedRecovery = await accountRequests(publicRecovery);
+        assert.match(blockedRecovery, /بازیابی رمز با پیامک/);
+        assert.match(blockedRecovery, /به کاوه‌نگار ارسال نشد/);
         const recoveryRequest = await request('forgot_password.php', 200, {
             method: 'POST', headers:{...fileHeaders,...forwarded}, data:recoveryFields,
         });
         const recovery = await recoveryRequest.json();
         const recoveryEvents = await request('control/sso.php?tab=events&q='+recoveryRequest.headers()['x-request-id'],200);
         assert.match(await recoveryEvents.text(), /href="sms\.php\?sms_log=\d+"/);
+        assert.match(await accountRequests(recoveryRequest), /تحویل هنوز تأیید نشده/);
         const recoveryCode = fs.readFileSync(smsCapture, 'utf8');
         const verifiedRecovery = await (await request('forgot_password.php', 200, {
             method: 'POST', data: {action: 'verify_otp', request_id: recovery.request_id, code: recoveryCode},

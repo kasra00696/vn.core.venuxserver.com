@@ -447,27 +447,31 @@ function logSmsRecord(
     }
 }
 
-function refreshKavenegarDelivery(PDO $pdo): void
+function refreshKavenegarDelivery(PDO $pdo, ?int $onlyLogId = null): bool
 {
     $apiKey = trim(getSystemSetting($pdo, 'kavenegar_api_key', ''));
     if ($apiKey === '') {
-        return;
+        return false;
     }
-    $rows = $pdo->query("SELECT s.id, s.kavenegar_message_id
+    $scope = $onlyLogId === null
+        ? 's.created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
+            AND (c.checked_at IS NULL OR c.checked_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE))'
+        : 's.id = ? AND (c.checked_at IS NULL OR c.checked_at <= DATE_SUB(NOW(), INTERVAL 1 MINUTE))';
+    $query = $pdo->prepare("SELECT s.id, s.kavenegar_message_id
         FROM sms_logs s LEFT JOIN sms_delivery_checks c ON c.log_id = s.id
         WHERE s.status IN ('sent', 'queued') AND s.kavenegar_message_id IS NOT NULL
-            AND s.created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
-            AND (c.checked_at IS NULL OR c.checked_at <= DATE_SUB(NOW(), INTERVAL 15 MINUTE))
-        ORDER BY c.checked_at, s.id LIMIT 200")->fetchAll();
+            AND {$scope}
+        ORDER BY c.checked_at, s.id LIMIT 200");
+    $query->execute($onlyLogId === null ? [] : [$onlyLogId]);
     $ids = [];
-    foreach ($rows as $row) {
+    foreach ($query as $row) {
         $messageId = (string)$row['kavenegar_message_id'];
         if (ctype_digit($messageId)) {
             $ids[$messageId][] = $row['id'];
         }
     }
     if (!$ids) {
-        return;
+        return false;
     }
     $url = 'https://api.kavenegar.com/v1/' . rawurlencode($apiKey) . '/sms/status.json?'
         . http_build_query(['messageid' => implode(',', array_keys($ids))]);
@@ -475,7 +479,7 @@ function refreshKavenegarDelivery(PDO $pdo): void
     $response = $body === false ? null : json_decode($body, true);
     if ($httpStatus !== 200 || (int)($response['return']['status'] ?? 0) !== 200 || !is_array($response['entries'] ?? null)) {
         error_log('Kavenegar delivery lookup unavailable');
-        return;
+        return false;
     }
 
     $record = $pdo->prepare('INSERT INTO sms_delivery_checks (log_id, checked_at) VALUES (?, NOW())
@@ -486,7 +490,13 @@ function refreshKavenegarDelivery(PDO $pdo): void
         }
     }
     $update = $pdo->prepare("UPDATE sms_logs SET status = ? WHERE id = ? AND status IN ('sent', 'queued')");
+    $found = false;
     foreach ($response['entries'] as $entry) {
+        $logs = $ids[(string)($entry['messageid'] ?? '')] ?? [];
+        if (!$logs) {
+            continue;
+        }
+        $found = true;
         $status = match ((int)($entry['status'] ?? 0)) {
             4, 5 => 'sent',
             6, 11, 13, 14 => 'undelivered',
@@ -496,8 +506,9 @@ function refreshKavenegarDelivery(PDO $pdo): void
         if ($status === null) {
             continue;
         }
-        foreach ($ids[(string)($entry['messageid'] ?? '')] ?? [] as $logId) {
+        foreach ($logs as $logId) {
             $update->execute([$status, $logId]);
         }
     }
+    return $found;
 }

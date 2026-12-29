@@ -24,6 +24,9 @@ CoreExternalTransport::useTestAdapters(
             }
             return ['{"return":{"status":200},"entries":[{"messageid":12346}]}', '', 200];
         }
+        if (str_ends_with($path, '/sms/status.json') && parse_url($url, PHP_URL_QUERY) === 'messageid=12346') {
+            return ['{"return":{"status":200},"entries":[{"messageid":12346,"status":10}]}', '', 200];
+        }
         $response = match (true) {
             str_ends_with($path, '/request.json') => ['data' => ['code' => 100, 'authority' =>
                 substr(hash('sha256', $options[CURLOPT_POSTFIELDS]), 0, 36)]],

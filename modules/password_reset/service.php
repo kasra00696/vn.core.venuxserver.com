@@ -360,8 +360,14 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         'expires_in_seconds' => $otpExpiryMinutes * 60,
         'message' => 'اگر بازیابی برای این حساب ممکن باشد، کد تأیید را دریافت می‌کنید.',
     ];
-    $event = static function (string $outcome, ?int $user = null) use ($pdo, $service): void {
-        ssoEvent($pdo, $service, 'recovery.request', $outcome, $user);
+    $requestChannel = strtolower($channel);
+    $event = static function (string $outcome, ?int $user = null) use ($pdo, $service, &$requestChannel): void {
+        $name = match ($requestChannel) {
+            'sms' => 'recovery.sms_request',
+            'email' => 'recovery.email_request',
+            default => 'recovery.request',
+        };
+        ssoEvent($pdo, $service, $name, $outcome, $user);
     };
     if ($service !== '' && !reserveCoreAttempt($pdo, 'recovery-service', $service, 1000, 600)) {
         $event('service_limited');
@@ -403,6 +409,9 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         $selectedChannel = strtolower($channel);
     }
 
+    if ($selectedChannel === 'sms' || $selectedChannel === 'email') {
+        $requestChannel = $selectedChannel;
+    }
     if (!($selectedChannel === 'sms' && $hasPhone) && !($selectedChannel === 'email' && $hasEmail)) {
         $event('contact_unverified', $userId);
         return $accepted;

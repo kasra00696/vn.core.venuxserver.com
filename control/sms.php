@@ -14,21 +14,20 @@ requireAdminPermission('sms.view');
 require_once __DIR__ . '/data_status.php';
 require_once __DIR__ . '/../core/ModuleManager.php';
 
+$pdo ??= getDBConnection();
+
 if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')) {
     require_once __DIR__ . '/layout_header.php';
     echo '<div class="flex items-center justify-between p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-600 text-xs font-bold shadow-sm">
         <div>ماژول وب‌سرویس پیامک کاوه‌نگار (sms_kavenegar) در حال حاضر غیرفعال است. جهت فعال‌سازی، لطفاً این ماژول را در مدیریت ماژول‌ها روشن فرمایید.</div>
         <a href="modules.php" class="px-3 py-1.5 rounded-xl bg-amber-500 text-white font-bold hover:opacity-90">مدیریت ماژول‌ها ←</a>
     </div>';
+    require __DIR__ . '/sms_account_requests.php';
     require_once __DIR__ . '/layout_footer.php';
     exit;
 }
 
 require_once __DIR__ . '/../includes/kavenegar.php';
-
-if (!isset($pdo) || !$pdo) {
-    $pdo = getDBConnection();
-}
 
 $canManageSms = hasAdminPermission('sms.send');
 $flash = $_SESSION['control_sms_flash'] ?? [];
@@ -42,8 +41,15 @@ $requestKey = bin2hex(random_bytes(16));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $successMsg = $errorMsg = '';
     $testResult = null;
+    $deliveryLogId = filter_var($_POST['check_sms_delivery'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if (!verifyCsrfToken($_POST['csrf_token'] ?? '')) {
         $errorMsg = 'خطای امنیتی CSRF: توکن امنیتی نامعتبر یا منقضی شده است. لطفاً صفحه را تازه‌سازی نمایید.';
+    } elseif ($deliveryLogId !== false) {
+        if (readControlData('sms-delivery', static fn () => refreshKavenegarDelivery($pdo, $deliveryLogId))) {
+            $successMsg = 'وضعیت پیامک از کاوه‌نگار به‌روز شد.';
+        } else {
+            $errorMsg = 'وضعیت تازه‌ای از کاوه‌نگار ثبت نشد. اگر اخیراً استعلام کرده‌اید، یک دقیقه صبر کنید.';
+        }
     } elseif (isset($_POST['save_settings']) && $canManageSms) {
         $apiKey      = trim($_POST['kavenegar_api_key'] ?? '');
         $sender      = trim($_POST['kavenegar_sender'] ?? '');
@@ -158,7 +164,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
     $_SESSION['control_sms_flash'] = ['success' => $successMsg, 'error' => $errorMsg, 'test' => $testResult];
-    header('Location: sms.php', true, 303);
+    $pageTarget = $deliveryLogId === false ? 'sms.php' : 'sms.php?sms_log=' . $deliveryLogId . '#sms-ledger';
+    header('Location: ' . $pageTarget, true, 303);
     exit;
 }
 
@@ -572,8 +579,10 @@ if ($canManageSms && $targetUserId > 0) {
 
 </div>
 
+<?php require __DIR__ . '/sms_account_requests.php'; ?>
+
 <!-- جدول لاگ‌های پیامک‌های ارسالی -->
-<div class="p-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm space-y-4">
+<div id="sms-ledger" class="p-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-sm space-y-4">
     <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
         <div class="flex items-center gap-2">
             <svg class="w-4 h-4 text-[var(--accent-vivid)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
@@ -640,7 +649,7 @@ if ($canManageSms && $targetUserId > 0) {
                                 <?php if ($log['status'] === 'delivered'): ?>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">تحویل‌شده</span>
                                 <?php elseif ($log['status'] === 'sent'): ?>
-                                    <span>پذیرفته‌شده برای ارسال</span>
+                                    <span>پذیرفته‌شده، تحویل هنوز تأیید نشده</span>
                                 <?php elseif ($log['status'] === 'undelivered'): ?>
                                     <span>تحویل نشد</span>
                                 <?php elseif ($log['status'] === 'failed'): ?>
@@ -649,6 +658,12 @@ if ($canManageSms && $targetUserId > 0) {
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 inline-flex items-center justify-center"><?= htmlspecialchars($log['status']); ?></span>
                                 <?php endif; ?>
 
+                                <?php if ($log['kavenegar_message_id'] && in_array($log['status'], ['sent', 'queued'], true)): ?>
+                                    <form method="post" class="mt-1">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                        <button class="text-[var(--accent-vivid)]" name="check_sms_delivery" value="<?= (int)$log['id'] ?>">استعلام تحویل</button>
+                                    </form>
+                                <?php endif; ?>
                                 <button type="button" class="row-details-toggle" aria-expanded="false">نمایش جزئیات</button>
                             </td>
 
