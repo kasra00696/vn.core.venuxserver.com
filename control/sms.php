@@ -101,11 +101,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $testResult = $template === '' || $token === ''
                 ? ['success' => false, 'message' => 'نام الگوی تأییدشده را در تنظیمات ذخیره کنید و مقدار توکن تست را وارد کنید.']
                 : sendKavenegarLookup($pdo, $testReceptor, $template, $token);
-        } else {
+        } elseif ($testMode === 'simple') {
             $testText = is_string($_POST['test_text'] ?? null)
                 ? trim($_POST['test_text'])
                 : 'تست ارتباط هسته ونوکس با وب‌سرویس پیامک کاوه‌نگار';
             $testResult = sendKavenegarSms($pdo, $testReceptor, $testText);
+        } else {
+            $testResult = ['success' => false, 'message' => 'روش ارسال پیامک تست را انتخاب کنید.'];
         }
     } elseif ($errorMsg === '' && isset($_POST['send_manual_sms']) && $canManageSms) {
         $targetMode = $_POST['send_mode'] ?? 'simple';
@@ -416,7 +418,7 @@ if ($canManageSms && $targetUserId > 0) {
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">الگوی پیش‌فرض پیامک عمومی (Lookup)</label>
                     <input 
                         type="text" 
-                        aria-label="قالب کد تأیید" name="kavenegar_otp_template"
+                        aria-label="الگوی پیش‌فرض پیامک عمومی" name="kavenegar_otp_template"
                         class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]" 
                         value="<?= htmlspecialchars($otpTemplate); ?>" 
                         placeholder="verify" 
@@ -431,7 +433,7 @@ if ($canManageSms && $targetUserId > 0) {
                         value="<?= htmlspecialchars($mobileTemplate); ?>" placeholder="<?= KAVENEGAR_DEFAULT_MOBILE_VERIFICATION_TEMPLATE; ?>"
                         maxlength="100" dir="ltr" aria-describedby="mobileVerificationTemplateHint"
                         <?= !$canManageSms ? 'disabled' : ''; ?>>
-                    <p id="mobileVerificationTemplateHint" class="mt-1 text-[var(--text-secondary)]">برای ورود پیامکی، بازیابی رمز عبور و تأیید شماره حساب استفاده می‌شود.</p>
+                    <p id="mobileVerificationTemplateHint" class="mt-1 text-[var(--text-secondary)]">برای ورود پیامکی، بازیابی رمز عبور، تأیید شماره حساب و درخواست send_otp بدون نام الگو استفاده می‌شود.</p>
                 </div>
             </div>
 
@@ -475,18 +477,18 @@ if ($canManageSms && $targetUserId > 0) {
                     <div>
                         <label for="smsTestMode" class="block font-bold text-[var(--text-secondary)] mb-1">روش ارسال تست</label>
                         <select id="smsTestMode" name="test_mode" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                            <option value="simple">پیامک متنی</option>
+                            <option value="mobile_verification">الگوی تأیید شماره موبایل (<?= htmlspecialchars($mobileTemplate); ?>)</option>
                             <option value="lookup">الگوی پیش‌فرض پیامک عمومی (Lookup)</option>
-                            <option value="mobile_verification">الگوی تأیید شماره موبایل</option>
+                            <option value="simple">پیامک متنی</option>
                         </select>
                     </div>
-                    <div id="smsTestText" class="sm:col-span-2">
+                    <div id="smsTestText" class="hidden sm:col-span-2">
                         <label class="block font-bold text-[var(--text-secondary)] mb-1">متن تست</label>
                         <input type="text" aria-label="متن آزمایش" name="test_text" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--accent-vivid)]" value="تست اتصال موفقیت‌آمیز ونوکس به کاوه‌نگار">
                     </div>
-                    <div id="smsTestLookup" class="hidden sm:col-span-2">
+                    <div id="smsTestLookup" class="sm:col-span-2">
                         <label for="smsTestToken" class="block font-bold text-[var(--text-secondary)] mb-1">توکن تست برای الگوی ذخیره‌شده</label>
-                        <input type="text" id="smsTestToken" name="test_token" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" dir="ltr">
+                        <input type="text" id="smsTestToken" name="test_token" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" dir="ltr" required>
                         <p class="mt-1 text-[var(--text-secondary)]">الگوی انتخابی باید در پنل کاوه‌نگار تأیید شده باشد. برای تأیید موبایل، کد ۶ رقمی وارد کنید.</p>
                     </div>
                 </div>

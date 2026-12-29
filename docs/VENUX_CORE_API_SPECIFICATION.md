@@ -299,7 +299,7 @@ GET https://your-site.com/callback.php?status=success&invoice_num=INV-...&ref_id
 * **مسیر:** `POST /api/sms.php?action=send_otp`
 * **پارامترها:**
   * `receptor`: شماره موبایل گیرنده
-  * `template`: نام الگوی تعریف‌شده در پنل کاوه‌نگار
+  * `template`: نام الگوی تأییدشده در پنل کاوه‌نگار (اختیاری). `send_otp` در صورت خالی بودن این فیلد از الگوی تأیید شماره موبایل با پیش‌فرض `VenuxMobileVerify` استفاده می‌کند. `lookup` در همین حالت از الگوی پیش‌فرض پیامک عمومی استفاده می‌کند.
   * `code`: متغیر اول الگو (کد اعتبارسنجی)
   * `token2` و `token3`: متغیرهای تکمیلی (اختیاری)
 

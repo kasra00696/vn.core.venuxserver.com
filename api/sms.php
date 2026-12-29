@@ -97,9 +97,12 @@ try {
     if ($action === 'send') {
         $result = sendKavenegarSms($pdo, $receptor, $message, trim((string)($input['sender'] ?? '')) ?: null);
     } else {
+        $template = trim($input['template'] ?? '');
+        if ($action === 'send_otp' && $template === '') {
+            $template = kavenegarMobileVerificationTemplate($pdo);
+        }
         $result = sendKavenegarLookup(
-            $pdo, $receptor, trim((string)($input['template'] ?? '')), $code,
-            $input['token2'] ?? null, $input['token3'] ?? null
+            $pdo, $receptor, $template, $code, $input['token2'] ?? null, $input['token3'] ?? null
         );
     }
     if (!empty($result['log_id'])) {

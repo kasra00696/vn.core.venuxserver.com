@@ -109,6 +109,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         await check('control/sms.php');
         const smsTestForm = page.locator('form').filter({has: page.locator('[name=test_sms]')});
         assert.equal(await page.locator('[name=kavenegar_mobile_verification_template]').inputValue(), 'VenuxMobileVerify');
+        assert.equal(await smsTestForm.locator('[name=test_mode]').inputValue(), 'mobile_verification');
         for (const mode of ['lookup', 'mobile_verification']) {
             await smsTestForm.locator('[name=test_mode]').selectOption(mode);
             await smsTestForm.locator('[name=test_receptor]').fill('09123456789');
@@ -279,10 +280,12 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
             method: 'POST', headers: service, data: {receptor: '09123456789', message: 'Test-only message'},
         });
         assert.equal((await sms.json()).success, true);
+        await request('api/sms.php?action=send_otp', 200, {method: 'POST', headers: service,
+            data: {receptor: '09123456789', code: '012345', sender: '0018018949161'}});
         for (const action of ['send_otp','lookup']) {
             await request('api/sms.php?action=' + action, 200, {method:'POST', headers:service,
-                data:{receptor:'09123456789', template:'fixtureverify', code:action === 'lookup' ? '654321' : '123456',
-                    ...(action === 'lookup' ? {token2:'0',token3:'0'} : {})}});
+                data:{receptor:'09123456789', ...(action === 'lookup'
+                    ? {code:'654321',token2:'0',token3:'0'} : {code:'123456',template:'fixtureverify'})}});
         }
         await request('api/sms.php?action=status&id=-1',400,{headers:service});
         await request('api/sms.php?action=send',200,{method:'POST',headers:service,

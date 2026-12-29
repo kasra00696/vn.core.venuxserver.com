@@ -16,6 +16,7 @@ CoreExternalTransport::useTestAdapters(
                 file_put_contents(getenv('WEB_SMS_CAPTURE'),$payload['token']);
             } elseif ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']
                 && $payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'VenuxMobileVerify']
+                && $payload !== ['receptor' => '09123456789', 'token' => '012345', 'template' => 'VenuxMobileVerify']
                 && $payload !== ['receptor' => '09123456789', 'token' => '654321', 'template' => 'fixtureverify',
                     'token2' => '0', 'token3' => '0']) {
                 throw new RuntimeException('Unexpected verification SMS parameters');
