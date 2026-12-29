@@ -47,6 +47,13 @@ function finishIdentityRequest(PDO $pdo, array $res, ?array $handoff, ?array $se
     apiResponse($status, $res);
 }
 
+function identitySmsGatewayReady(PDO $pdo): bool
+{
+    return VenuxModuleManager::isModuleEnabled('sms_kavenegar')
+        && getSystemSetting($pdo, 'kavenegar_status', '1') === '1'
+        && trim(getSystemSetting($pdo, 'kavenegar_api_key', '')) !== '';
+}
+
 $pdo = getDBConnection();
 set_exception_handler(static function (Throwable $e) use ($pdo): never {
     if ($pdo->inTransaction()) $pdo->rollBack();
@@ -67,23 +74,34 @@ switch ($action) {
             || ssoPkceClient($service['id']) === null) {
             apiError(403, 'نشانی بازگشت ورود برای این سرویس مجاز نیست.');
         }
-        apiResponse(200, ['success' => true]);
+        apiResponse(200, ['success' => true, 'sms_login_enabled' => !empty($service['sms_login']),
+            'sms_gateway_ready' => identitySmsGatewayReady($pdo)]);
     case 'sms_request':
     case 'sms_verify':
         $service = integrationClient('sso.browser_session');
+        if (!$service) {
+            if (reserveCoreAttempt($pdo, 'sms-invalid-service-audit', coreClientIp(), 12, 600)) {
+                ssoEvent($pdo, '', $action, 'service_unauthorized');
+            }
+            apiResponse(401, ['success'=>false,'error_code'=>'SMS_SERVICE_UNAUTHORIZED',
+                'message'=>'Core اعتبارنامهٔ سرویس ورود پیامکی را نپذیرفت.']);
+        }
         if (empty($service['sms_login'])) {
-            if ($service) ssoEvent($pdo, $service['id'], 'sms.request', 'disabled');
-            apiError(403,'ورود پیامکی برای این سرویس فعال نیست.');
+            ssoEvent($pdo, $service['id'], $action, 'disabled');
+            apiResponse(403, ['success'=>false,'error_code'=>'SMS_LOGIN_DISABLED',
+                'message'=>'ورود پیامکی برای این سرویس فعال نیست.']);
         }
         require_once __DIR__.'/../includes/sso_email.php';
-        if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')
-            || getSystemSetting($pdo,'kavenegar_status','1') !== '1'
-            || trim(getSystemSetting($pdo,'kavenegar_api_key','')) === '') {
+        if (!identitySmsGatewayReady($pdo)) {
+            ssoEvent($pdo, $service['id'], $action, 'gateway_unavailable');
             apiError(503,'ورود پیامکی موقتاً در دسترس نیست.');
         }
         if ($action === 'sms_request') {
             $phone = is_string($input['phone'] ?? null) ? corePhone($input['phone']) : '';
-            if (!preg_match('/^09[0-9]{9}$/D',$phone)) apiError(400,'شمارهٔ موبایل معتبر وارد کنید.');
+            if (!preg_match('/^09[0-9]{9}$/D',$phone)) {
+                ssoEvent($pdo, $service['id'], $action, 'invalid_phone');
+                apiError(400,'شمارهٔ موبایل معتبر وارد کنید.');
+            }
             $request = requestSsoSms($pdo,$service,$phone);
             apiResponse(200,['success'=>true,'request_id'=>$request,'expires_in'=>180,'retry_after'=>60]);
         }

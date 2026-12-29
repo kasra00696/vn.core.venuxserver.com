@@ -16,9 +16,11 @@ function ssoReportPage(PDO $pdo, string $tab, string $client, string $query, str
         $clientColumn = 'client_id';
         $id = 'id';
         if ($status === 'failed') {
-            $where[] = "outcome IN ('failed','invalid_code','invalid_handoff','limited','temporarily_unavailable')";
+            $where[] = "outcome IN ('failed','invalid_code','invalid_handoff','limited','temporarily_unavailable',
+                'service_unauthorized','disabled','gateway_unavailable','invalid_phone','account_unavailable',
+                'contact_unverified','delivery_failed','service_limited','ip_limited','account_limited','resend_limited')";
         } elseif ($status === 'ok') {
-            $where[] = "outcome='ok'";
+            $where[] = "outcome IN ('ok','accepted')";
         }
     } else {
         $select = 'SELECT id,client_id,subject,event,attempts,created_at,sent_at FROM sso_deliveries';

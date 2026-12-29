@@ -62,3 +62,10 @@ function coreClientIp(): string
     }
     return $peer;
 }
+
+function coreRecoveryClientIp(?array $authenticatedBrowserService): string
+{
+    $forwarded = $_SERVER['HTTP_X_VENUX_CLIENT_IP'] ?? '';
+    return $authenticatedBrowserService !== null && filter_var($forwarded, FILTER_VALIDATE_IP)
+        ? $forwarded : coreClientIp();
+}

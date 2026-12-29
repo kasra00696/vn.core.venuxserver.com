@@ -66,8 +66,11 @@ $columns = match ($tab) {
     $outcomes = ['ok'=>'موفق','failed'=>'ناموفق','limited'=>'محدود شده','invalid_code'=>'کد نامعتبر',
         'invalid_handoff'=>'انتقال نامعتبر','login_required'=>'نیاز به ورود','OTP_REQUIRED'=>'نیاز به کد دومرحله‌ای',
         'disabled'=>'ورود پیامکی غیرفعال است','account_unavailable'=>'حساب فعال برای شماره پیدا نشد',
-        'contact_unverified'=>'شماره برای بازیابی تأیید نشده است','delivery_failed'=>'خطا در ارسال پیامک',
-        'accepted'=>'پذیرفته‌شده برای ارسال'];
+        'contact_unverified'=>'راه تماس برای بازیابی تأیید نشده است','delivery_failed'=>'خطا در ارسال کد',
+        'accepted'=>'پذیرفته‌شده برای ارسال','service_unauthorized'=>'اعتبارنامهٔ سرویس پذیرفته نشد',
+        'gateway_unavailable'=>'درگاه پیامک آماده نیست','invalid_phone'=>'شماره موبایل نامعتبر است',
+        'service_limited'=>'سقف درخواست سرویس','ip_limited'=>'سقف درخواست نشانی شبکه',
+        'account_limited'=>'سقف درخواست شماره یا حساب','resend_limited'=>'درخواست مجدد زودهنگام'];
     $tone = $value==='ok'?'good':(in_array($value,['failed','limited','invalid_code','invalid_handoff'],true)?'bad':'');
 ?>
 <span class="state <?= $tone ?>" title="<?= $esc($value) ?>"><?= $esc($outcomes[$value] ?? $value) ?></span>

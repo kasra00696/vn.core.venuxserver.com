@@ -95,8 +95,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $lookup->execute([filter_var($data['request_id'] ?? null, FILTER_VALIDATE_INT) ?: 0]);
             $requestId = (int)$lookup->fetchColumn();
         }
+        $service = ($data['action'] ?? '') === 'request_otp' ? integrationClient('sso.browser_session') : null;
         $result = match ($data['action'] ?? '') {
-            'request_otp' => initiatePasswordReset($pdo, trim($data['identifier'] ?? ''), trim($data['channel'] ?? 'auto')),
+            'request_otp' => initiatePasswordReset($pdo, trim($data['identifier'] ?? ''), trim($data['channel'] ?? 'auto'),
+                coreRecoveryClientIp($service), $service['id'] ?? ''),
             'verify_otp' => verifyPasswordResetOtp(
                 $pdo, $requestId, coreAsciiDigits(trim($data['code'] ?? ''))
             ),
@@ -105,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         };
         apiResponse($result['success'] ? 200 : 400, $result);
     } catch (Throwable $e) {
-        error_log('Password reset: ' . $e->getMessage());
+        coreIncident($pdo, 'recovery.request', $e);
         apiError(503, 'سرویس بازیابی رمز موقتاً در دسترس نیست.');
     }
 }

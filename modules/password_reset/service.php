@@ -340,7 +340,7 @@ function sendPasswordResetSms(PDO $pdo, array $user, string $otpCode): array
 /**
  * ثبت اولیه درخواست بازیابی و ارسال کد یک‌بارمصرف (Initiate OTP)
  */
-function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = 'auto', ?string $ip = null): array
+function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = 'auto', ?string $ip = null, string $service = ''): array
 {
     $ip = $ip ?: coreClientIp();
     $cleanId = trim($identifier);
@@ -360,16 +360,25 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         'expires_in_seconds' => $otpExpiryMinutes * 60,
         'message' => 'اگر بازیابی برای این حساب ممکن باشد، کد تأیید را دریافت می‌کنید.',
     ];
+    $event = static function (string $outcome, ?int $user = null) use ($pdo, $service): void {
+        ssoEvent($pdo, $service, 'recovery.request', $outcome, $user);
+    };
+    if ($service !== '' && !reserveCoreAttempt($pdo, 'recovery-service', $service, 1000, 600)) {
+        $event('service_limited');
+        return $accepted;
+    }
     if (!reserveCoreAttempt($pdo, 'recovery-ip', $ip, 12, 600)) {
+        $event('ip_limited');
         return $accepted;
     }
     $user = findUserByLoginIdentifier($pdo, $cleanId);
     if (!$user || $user['status'] !== 'active') {
-        if ($channel === 'sms') ssoEvent($pdo, '', 'recovery.sms', 'account_unavailable');
+        $event('account_unavailable');
         return $accepted;
     }
     $userId = (int)$user['id'];
     if (!reserveCoreAttempt($pdo, 'recovery-user', (string)$userId, 5, 600)) {
+        $event('account_limited', $userId);
         return $accepted;
     }
 
@@ -395,7 +404,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
     }
 
     if (!($selectedChannel === 'sms' && $hasPhone) && !($selectedChannel === 'email' && $hasEmail)) {
-        if ($selectedChannel === 'sms') ssoEvent($pdo, '', 'recovery.sms', 'contact_unverified', $userId);
+        $event('contact_unverified', $userId);
         return $accepted;
     }
     $destination = $selectedChannel === 'sms' ? $user['phone'] : $user['email'];
@@ -423,13 +432,13 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
     if (!$sendRes['success']) {
         $pdo->prepare("UPDATE password_reset_requests SET status = 'expired', otp_code = '', reset_token = NULL
             WHERE id = ? AND status = 'pending'")->execute([$requestId]);
-        if ($selectedChannel === 'sms') ssoEvent($pdo, '', 'recovery.sms', 'delivery_failed', $userId);
+        $event('delivery_failed', $userId);
         error_log('Password reset delivery failed for request ' . $requestId);
         return $accepted;
     }
     $pdo->prepare("INSERT INTO core_recovery_challenges (public_id, request_id, expires_at)
         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))")->execute([$publicId, $requestId, $otpExpiryMinutes]);
-    if ($selectedChannel === 'sms') ssoEvent($pdo, '', 'recovery.sms', 'accepted', $userId);
+    $event('accepted', $userId);
     logUserActivity($pdo, $userId, 'password_reset_request', 'success', 'کد بازیابی به راه تماس تأییدشده ارسال شد.');
     return $accepted;
 }

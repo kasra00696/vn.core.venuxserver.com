@@ -32,10 +32,13 @@ function requestSsoSms(PDO $pdo, array $client, string $phone): string
 {
     require_once __DIR__.'/kavenegar.php';
     $request = bin2hex(random_bytes(24));
-    if (!reserveCoreAttempt($pdo,'sms-login-minute',$phone,1,60)
-        || !reserveCoreAttempt($pdo,'sms-login',$phone,4,900)
-        || !reserveCoreAttempt($pdo,'sms-login-client',$client['id'],1000,600)) {
-        return $request;
+    foreach ([['sms-login-client', $client['id'], 1000, 600, 'service_limited'],
+        ['sms-login-minute', $phone, 1, 60, 'resend_limited'],
+        ['sms-login', $phone, 4, 900, 'account_limited']] as [$scope, $key, $maximum, $seconds, $outcome]) {
+        if (!reserveCoreAttempt($pdo, $scope, $key, $maximum, $seconds)) {
+            ssoEvent($pdo, $client['id'], 'sms.request', $outcome);
+            return $request;
+        }
     }
     $lookup = $pdo->prepare("SELECT id FROM users WHERE phone=? AND status='active'");
     $lookup->execute([$phone]);

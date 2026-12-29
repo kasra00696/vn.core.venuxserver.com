@@ -344,17 +344,22 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const smsCapture = process.env.WEB_SMS_CAPTURE;
         const fs = require('node:fs');
         fs.unlinkSync(smsCapture);
+        const fileTestPhone = process.env.VENUX_TEST_SMS_PHONE || '09121112234';
+        assert.match(fileTestPhone,/^09[0-9]{9}$/);
         require('node:child_process').execFileSync(process.env.PHP_BINARY || 'php',[...phpFlags,'-r',`
             require 'config/database.php';
             if (DB_NAME !== getenv('VENUX_TEST_WEB_DB')) throw new RuntimeException('Wrong fixture database');
-            getDBConnection()->prepare("UPDATE users SET phone='09121112234',phone_verified_at=NULL WHERE id=?")->execute([$argv[1]]);
-        `,String(user.id)]);
+            getDBConnection()->prepare('UPDATE users SET phone=?,phone_verified_at=NULL WHERE id=?')->execute([$argv[2],$argv[1]]);
+        `,String(user.id),fileTestPhone]);
         await check('control/sso.php?tab=clients');
         const toggle = page.locator('form').filter({has:page.locator('[name=save_file_sms]')});
         const fileHeaders = {Authorization:'Service vnserver:'+process.env.WEB_TEST_SERVICE_KEY};
         const fileSms = (phone, status) => request('api/auth.php?action=sms_request', status,
             {method:'POST',headers:fileHeaders,data:{phone}});
-        await fileSms('09121112234',403);
+        assert.equal((await (await fileSms(fileTestPhone,403)).json()).error_code,'SMS_LOGIN_DISABLED');
+        const unauthorizedSms = await request('api/auth.php?action=sms_request',401,{method:'POST',
+            data:{phone:fileTestPhone},headers:{Authorization:'Service vnserver:'+ '0'.repeat(64)}});
+        assert.equal((await unauthorizedSms.json()).error_code,'SMS_SERVICE_UNAUTHORIZED');
         const toggleCsrf = await toggle.locator('[name=csrf_token]').inputValue();
         async function saveFileSms(enabled) {
             await request('control/sso.php', 303, {method:'POST',form:{
@@ -367,7 +372,7 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok((await unknownSms.json()).success && !fs.existsSync(smsCapture));
         const unknownLog = await request('control/sso.php?tab=events&q='+unknownSms.headers()['x-request-id'],200);
         assert.ok((await unknownLog.text()).includes('account_unavailable'));
-        const fileChallenge = await (await fileSms('09121112234',200)).json();
+        const fileChallenge = await (await fileSms(fileTestPhone,200)).json();
         const fileProof = fs.readFileSync(smsCapture,'utf8');
         const fileCallback = 'https://venuxserver.com/auth/callback';
         const fileState = randomBytes(32).toString('hex');
@@ -383,11 +388,24 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.equal(fileIdentity.user.uuid,user.uuid);
         assert.ok(fileIdentity.browser_handoff?.code);
         await saveFileSms('0');
-        await fileSms('09121112234',403);
+        await fileSms(fileTestPhone,403);
         await check('control/sso.php?edit=portal');
         fs.unlinkSync(smsCapture);
+        require('node:child_process').execFileSync(process.env.PHP_BINARY || 'php',[...phpFlags,'-r',`
+            require 'config/database.php';
+            if (DB_NAME !== getenv('VENUX_TEST_WEB_DB')) throw new RuntimeException('Wrong fixture database');
+            getDBConnection()->prepare('INSERT INTO core_auth_limits (bucket, started_at, requests) VALUES (?, NOW(), 12)
+                ON DUPLICATE KEY UPDATE started_at=NOW(), requests=12')->execute([hash('sha256','recovery-ip:127.0.0.1')]);
+        `]);
+        const forwarded = {'X-Venux-Client-IP':'192.0.2.16'};
+        const recoveryFields = {action: 'request_otp', identifier: fileTestPhone, channel: 'sms'};
+        const publicRecovery = await request('forgot_password.php',200,{method:'POST',headers:forwarded,data:recoveryFields});
+        assert.equal((await publicRecovery.json()).success,true);
+        assert.ok(!fs.existsSync(smsCapture));
+        const limitedLog = await request('control/sso.php?tab=events&status=failed&q='+publicRecovery.headers()['x-request-id'],200);
+        assert.ok((await limitedLog.text()).includes('ip_limited'));
         const recovery = await (await request('forgot_password.php', 200, {
-            method: 'POST', data: {action: 'request_otp', identifier: '09121112234', channel: 'sms'},
+            method: 'POST', headers:{...fileHeaders,...forwarded}, data:recoveryFields,
         })).json();
         const recoveryCode = fs.readFileSync(smsCapture, 'utf8');
         const verifiedRecovery = await (await request('forgot_password.php', 200, {
