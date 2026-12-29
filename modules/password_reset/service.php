@@ -425,6 +425,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
     // ارسال کد
     if ($selectedChannel === 'sms') {
         $sendRes = sendPasswordResetSms($pdo, $user, $otpCode);
+        ssoSmsLogEvent($pdo, $service, $sendRes['log_id'] ?? null, $userId);
     } else {
         $sendRes = sendPasswordResetEmail($pdo, $user, $otpCode, $otpExpiryMinutes);
     }
@@ -433,7 +434,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         $pdo->prepare("UPDATE password_reset_requests SET status = 'expired', otp_code = '', reset_token = NULL
             WHERE id = ? AND status = 'pending'")->execute([$requestId]);
         $event('delivery_failed', $userId);
-        error_log('Password reset delivery failed for request ' . $requestId);
+        error_log('Password reset delivery failed [' . coreRequestId() . ']');
         return $accepted;
     }
     $pdo->prepare("INSERT INTO core_recovery_challenges (public_id, request_id, expires_at)

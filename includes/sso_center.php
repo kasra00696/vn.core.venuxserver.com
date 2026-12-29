@@ -10,6 +10,17 @@ function ssoEvent(PDO $pdo, string $client, string $event, string $outcome, ?int
         ->execute([coreRequestId(), $client, $user, $event, $outcome]);
 }
 
+function ssoSmsLogEvent(PDO $pdo, string $client, ?int $logId, int $userId): void
+{
+    if ($logId !== null) {
+        try {
+            ssoEvent($pdo, $client, 'sms.log', (string)$logId, $userId);
+        } catch (Throwable $e) {
+            coreIncident($pdo, 'sms.event', $e);
+        }
+    }
+}
+
 function queueSsoEvent(PDO $pdo, int $user, string $event, ?string $client = null): void
 {
     $pdo->prepare("INSERT INTO sso_deliveries(client_id,subject,event,due_at)

@@ -62,6 +62,8 @@ $columns = match ($tab) {
 <td data-label="<?= $columns[$index] ?>">
 <?php if ($tab==='events' && $index===5): ?>
 <a href="?tab=events&amp;q=<?= urlencode($value) ?>"><bdi><?= $esc($value) ?></bdi></a>
+<?php elseif ($tab==='events' && $record['event']==='sms.log' && $index===4): ?>
+<a href="sms.php?sms_log=<?= (int)$value ?>">رکورد پیامک #<?= (int)$value ?></a>
 <?php elseif ($tab==='events' && $index===4):
     $outcomes = ['ok'=>'موفق','failed'=>'ناموفق','limited'=>'محدود شده','invalid_code'=>'کد نامعتبر',
         'invalid_handoff'=>'انتقال نامعتبر','login_required'=>'نیاز به ورود','OTP_REQUIRED'=>'نیاز به کد دومرحله‌ای',

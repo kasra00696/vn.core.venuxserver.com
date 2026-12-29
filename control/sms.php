@@ -179,12 +179,18 @@ if (!empty($apiKey)) {
 $filterStatus = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : '';
 $filterType   = is_string($_GET['type'] ?? null) ? trim($_GET['type']) : '';
 $search       = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$smsLogId     = filter_var($_GET['sms_log'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $filterQuery  = http_build_query(['status' => $filterStatus, 'type' => $filterType, 'q' => $search]);
 $page         = max(1, filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT) ?: 1);
 $perPage      = 20;
 
 $whereClauses = [];
 $params = [];
+
+if ($smsLogId !== false) {
+    $whereClauses[] = "s.id = ?";
+    $params[] = $smsLogId;
+}
 
 if ($filterStatus === 'failed') {
     $whereClauses[] = "s.status IN ('failed', 'undelivered')";
@@ -632,7 +638,7 @@ if ($canManageSms && $targetUserId > 0) {
 
                             <td data-column="وضعیت" class="py-3 text-center align-middle">
                                 <?php if ($log['status'] === 'delivered'): ?>
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">ارسال‌شده</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 inline-flex items-center justify-center">تحویل‌شده</span>
                                 <?php elseif ($log['status'] === 'sent'): ?>
                                     <span>پذیرفته‌شده برای ارسال</span>
                                 <?php elseif ($log['status'] === 'undelivered'): ?>

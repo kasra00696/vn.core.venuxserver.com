@@ -372,7 +372,13 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok((await unknownSms.json()).success && !fs.existsSync(smsCapture));
         const unknownLog = await request('control/sso.php?tab=events&q='+unknownSms.headers()['x-request-id'],200);
         assert.ok((await unknownLog.text()).includes('account_unavailable'));
-        const fileChallenge = await (await fileSms(fileTestPhone,200)).json();
+        const fileSmsRequest = await fileSms(fileTestPhone,200);
+        const fileChallenge = await fileSmsRequest.json();
+        const fileSmsEvents = await request('control/sso.php?tab=events&q='+fileSmsRequest.headers()['x-request-id'],200);
+        const smsLogLink = (await fileSmsEvents.text()).match(/href="(sms\.php\?sms_log=\d+)"/);
+        assert.ok(smsLogLink, 'The login request must link to the corresponding SMS log');
+        const smsLogPage = await request('control/'+smsLogLink[1],200);
+        assert.ok((await smsLogPage.text()).includes('12346'), 'The SMS log must show the delivery reference');
         const fileProof = fs.readFileSync(smsCapture,'utf8');
         const fileCallback = 'https://venuxserver.com/auth/callback';
         const fileState = randomBytes(32).toString('hex');
@@ -404,9 +410,12 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.ok(!fs.existsSync(smsCapture));
         const limitedLog = await request('control/sso.php?tab=events&status=failed&q='+publicRecovery.headers()['x-request-id'],200);
         assert.ok((await limitedLog.text()).includes('ip_limited'));
-        const recovery = await (await request('forgot_password.php', 200, {
+        const recoveryRequest = await request('forgot_password.php', 200, {
             method: 'POST', headers:{...fileHeaders,...forwarded}, data:recoveryFields,
-        })).json();
+        });
+        const recovery = await recoveryRequest.json();
+        const recoveryEvents = await request('control/sso.php?tab=events&q='+recoveryRequest.headers()['x-request-id'],200);
+        assert.match(await recoveryEvents.text(), /href="sms\.php\?sms_log=\d+"/);
         const recoveryCode = fs.readFileSync(smsCapture, 'utf8');
         const verifiedRecovery = await (await request('forgot_password.php', 200, {
             method: 'POST', data: {action: 'verify_otp', request_id: recovery.request_id, code: recoveryCode},

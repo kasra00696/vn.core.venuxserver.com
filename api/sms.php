@@ -105,7 +105,9 @@ try {
             $pdo, $receptor, $template, $code, $input['token2'] ?? null, $input['token3'] ?? null
         );
     }
-    if (!empty($result['log_id'])) {
+    if (!$result['success']) {
+        unset($result['log_id']);
+    } elseif (!empty($result['log_id'])) {
         try {
             $pdo->prepare('INSERT INTO integration_sms_logs (sms_log_id, client_id) VALUES (?, ?)')
                 ->execute([$result['log_id'], $client['id']]);

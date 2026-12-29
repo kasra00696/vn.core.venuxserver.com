@@ -10,6 +10,7 @@ if (!defined('VENUX_CORE')) {
 
 require_once dirname(dirname(__DIR__)) . '/config/database.php';
 require_once __DIR__ . '/../../includes/external_transport.php';
+require_once __DIR__ . '/../../includes/telemetry.php';
 
 const KAVENEGAR_DEFAULT_MOBILE_VERIFICATION_TEMPLATE = 'VenuxMobileVerify';
 
@@ -273,7 +274,7 @@ function sendKavenegarLookup(
 
     $cleanToken = str_replace(' ', '_', trim($token));
 
-    $url = "https://api.kavenegar.com/v1/{$apiKey}/verify/lookup.json";
+    $url = 'https://api.kavenegar.com/v1/' . rawurlencode($apiKey) . '/verify/lookup.json';
     $postData = [
         'receptor' => $cleanReceptor,
         'token'    => $cleanToken,
@@ -297,30 +298,31 @@ function sendKavenegarLookup(
     $logMsg = "الگوی کاوه‌نگار: {$cleanTemplate}";
 
     if ($err || !$response) {
-        $errorDesc = "خطای اتصال به سرویس اعتبارسنجی کاوه‌نگار: " . ($err ?: "HTTP {$httpCode}");
-        logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
+        $errorDesc = "خطای اتصال به سرویس اعتبارسنجی کاوه‌نگار (HTTP {$httpCode})";
+        $logId = logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
         return [
             'success' => false,
-            'message' => $errorDesc
+            'message' => $errorDesc,
+            'log_id' => $logId,
         ];
     }
 
     $resData = json_decode($response, true);
     if (!is_array($resData) || !isset($resData['return'])) {
-        $errorDesc = "پاسخ نامعتبر از سرور کاوه‌نگار: " . mb_substr($response, 0, 150);
-        logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
+        $errorDesc = "پاسخ نامعتبر از سرور کاوه‌نگار (HTTP {$httpCode})";
+        $logId = logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
         return [
             'success' => false,
-            'message' => $errorDesc
+            'message' => $errorDesc,
+            'log_id' => $logId,
         ];
     }
 
     $retStatus = (int)($resData['return']['status'] ?? 0);
-    $retMsg    = (string)($resData['return']['message'] ?? '');
-
-    if ($retStatus === 200 && !empty($resData['entries'][0])) {
-        $entry = $resData['entries'][0];
-        $msgId = (string)($entry['messageid'] ?? '');
+    $entry = $resData['entries'][0] ?? [];
+    $messageId = $entry['messageid'] ?? null;
+    $msgId = is_int($messageId) || is_string($messageId) ? (string)$messageId : '';
+    if ($httpCode === 200 && $retStatus === 200 && ctype_digit($msgId) && ltrim($msgId, '0') !== '') {
         $cost  = (int)($entry['cost'] ?? 0);
 
         $logId = logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, $msgId, 'sent', $cost, null);
@@ -334,13 +336,17 @@ function sendKavenegarLookup(
         ];
     }
 
-    $errorDesc = getKavenegarErrorMessage($retStatus) . (!empty($retMsg) ? " ({$retMsg})" : "");
-    logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
+    // Store only local descriptions. The provider body can echo request data.
+    $errorDesc = $retStatus === 200
+        ? "پاسخ نامعتبر از سرور کاوه‌نگار (HTTP {$httpCode})"
+        : "خطای کاوه‌نگار ({$retStatus}): " . getKavenegarErrorMessage($retStatus);
+    $logId = logSmsRecord($pdo, $userId, $cleanReceptor, 'Lookup Service', $logMsg, 'lookup', $cleanTemplate, null, null, 'failed', null, $errorDesc);
 
     return [
         'success'    => false,
-        'status_code'=> $retStatus,
-        'message'    => "خطای کاوه‌نگار ({$retStatus}): {$errorDesc}"
+        'status_code'=> $retStatus === 200 ? 502 : $retStatus,
+        'message'    => $errorDesc,
+        'log_id'     => $logId,
     ];
 }
 
@@ -436,7 +442,7 @@ function logSmsRecord(
         ]);
         return (int)$pdo->lastInsertId();
     } catch (Throwable $e) {
-        error_log("Failed to log SMS record: " . $e->getMessage());
+        coreIncident($pdo, 'sms.log', $e);
         return null;
     }
 }

@@ -57,6 +57,7 @@ function requestSsoSms(PDO $pdo, array $client, string $phone): string
         ->execute([$request,$client['id'],$id,$phone,$digest]);
     try {
         $sent = sendKavenegarMobileVerification($pdo, $phone, $code, $id);
+        ssoSmsLogEvent($pdo, $client['id'], $sent['log_id'] ?? null, $id);
         if (!$sent['success']) throw new RuntimeException('SMS lookup failed');
     } catch (Throwable $e) {
         $pdo->prepare('DELETE FROM sso_sms_login WHERE request_id=?')->execute([$request]);

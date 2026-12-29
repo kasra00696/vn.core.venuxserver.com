@@ -213,6 +213,15 @@ CoreExternalTransport::useTestAdapters(static function (string $url, array $opti
 refreshKavenegarDelivery($fresh);
 expect($fresh->query("SELECT status FROM sms_logs WHERE kavenegar_message_id = '123456789'")->fetchColumn() === 'delivered',
     'Delivery history did not use the reported status.');
+CoreExternalTransport::useTestAdapters(static fn (): array => ['{"return":{"status":200},"entries":[{"message":"OTP 123456"}]}', '', 200]);
+$invalidLookup = sendKavenegarMobileVerification($fresh, '09120000000', '123456');
+expect(!$invalidLookup['success'] && !str_contains($invalidLookup['message'], '123456'),
+    'A lookup without a message ID must fail without exposing the OTP.');
+$lookupLog = $fresh->prepare('SELECT status, error_message FROM sms_logs WHERE id=?');
+$lookupLog->execute([$invalidLookup['log_id']]);
+$invalidLookupLog = $lookupLog->fetch();
+expect($invalidLookupLog['status'] === 'failed' && !str_contains($invalidLookupLog['error_message'], '123456'),
+    'Malformed lookup response must be recorded without the OTP.');
 require __DIR__ . '/identity.php';
 require __DIR__ . '/contracts.php';
 require __DIR__ . '/wallet.php';
