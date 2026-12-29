@@ -228,4 +228,31 @@ require __DIR__ . '/wallet.php';
 require __DIR__ . '/operations.php';
 require __DIR__ . '/reports.php';
 require __DIR__ . '/sso_reports.php';
+
+$fresh->exec("INSERT INTO users (uuid, username, display_name, password_hash, phone)
+    VALUES (UUID(), 'sms-recovery-fixture', 'SMS recovery fixture', 'fixture', '09127776655')");
+$smsUserId = (int)$fresh->lastInsertId();
+$smsRecoveryCode = '';
+CoreExternalTransport::useTestAdapters(static function (string $url, array $options) use (&$smsRecoveryCode): array {
+    parse_str($options[CURLOPT_POSTFIELDS], $fields);
+    expect(str_ends_with($url, '/verify/lookup.json') && $fields['receptor'] === '09127776655',
+        'Recovery must use the number stored on the account.');
+    $smsRecoveryCode = $fields['token'];
+    return ['{"return":{"status":200},"entries":[{"messageid":654321}]}', '', 200];
+});
+$smsRecovery = initiatePasswordReset($fresh, '09127776655', 'sms', '192.0.2.23');
+$challenge = $fresh->prepare('SELECT request_id FROM core_recovery_challenges WHERE public_id = ?');
+$challenge->execute([$smsRecovery['request_id']]);
+$smsRecoveryId = (int)$challenge->fetchColumn();
+expect($smsRecoveryId > 0 && $smsRecoveryCode !== '', 'Recovery must send an OTP without prior mobile verification.');
+expect(!verifyPasswordResetOtp($fresh, $smsRecoveryId, '000000')['success'], 'Recovery must require the issued code.');
+$smsProof = verifyPasswordResetOtp($fresh, $smsRecoveryId, $smsRecoveryCode);
+expect(completePasswordReset($fresh, $smsProof['reset_token'], 'SMS-new-passphrase1!')['success'],
+    'The SMS recovery code must allow password reset without prior mobile verification.');
+$stored = $fresh->prepare('SELECT password_hash, phone_verified_at FROM users WHERE id = ?');
+$stored->execute([$smsUserId]);
+$accountAfterRecovery = $stored->fetch();
+expect($accountAfterRecovery['phone_verified_at'] === null
+    && password_verify('SMS-new-passphrase1!', $accountAfterRecovery['password_hash']),
+    'SMS recovery must update the password independently of the verification flag.');
 echo "Schema, login, TOTP, PKCE, recovery, adjustments, wallet transfers, settlement, reconciliation, queue and SMS passed.\n";

@@ -356,7 +356,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
         'success' => true,
         'request_id' => $publicId,
         'channel' => in_array($channel, ['sms', 'email'], true) ? $channel : 'auto',
-        'masked_destination' => 'راه تماس تأییدشدهٔ حساب',
+        'masked_destination' => 'راه تماس حساب',
         'expires_in_seconds' => $otpExpiryMinutes * 60,
         'message' => 'اگر بازیابی برای این حساب ممکن باشد، کد تأیید را دریافت می‌کنید.',
     ];
@@ -389,7 +389,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
     }
 
     // تعیین کانال ارسال (SMS یا Email)
-    $hasPhone = !empty($user['phone']) && !empty($user['phone_verified_at']);
+    $hasPhone = !empty($user['phone']);
     $hasEmail = !empty($user['email']) && !empty($user['email_verified_at']);
     $configChannel = getSystemSetting($pdo, 'password_reset_default_channel', 'user_choice');
 
@@ -449,7 +449,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
     $pdo->prepare("INSERT INTO core_recovery_challenges (public_id, request_id, expires_at)
         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))")->execute([$publicId, $requestId, $otpExpiryMinutes]);
     $event('accepted', $userId);
-    logUserActivity($pdo, $userId, 'password_reset_request', 'success', 'کد بازیابی به راه تماس تأییدشده ارسال شد.');
+    logUserActivity($pdo, $userId, 'password_reset_request', 'success', 'کد بازیابی به راه تماس حساب ارسال شد.');
     return $accepted;
 }
 
@@ -510,7 +510,7 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
     $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
     $pdo->beginTransaction();
     try {
-        $account = $pdo->prepare("SELECT phone, email, phone_verified_at, email_verified_at FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
+        $account = $pdo->prepare("SELECT phone, email, email_verified_at FROM users WHERE id = ? AND status = 'active' FOR UPDATE");
         $account->execute([$userId]);
         $user = $account->fetch();
         $stmt = $pdo->prepare("SELECT id, channel, destination FROM password_reset_requests
@@ -518,7 +518,8 @@ function completePasswordReset(PDO $pdo, string $resetToken, string $newPassword
         $stmt->execute([$tokenHash, $userId]);
         $request = $stmt->fetch();
         $field = ($request['channel'] ?? '') === 'sms' ? 'phone' : 'email';
-        if (!$user || !$request || empty($user[$field . '_verified_at']) || $request['destination'] !== $user[$field]) {
+        if (!$user || !$request || $request['destination'] !== $user[$field]
+            || ($field === 'email' && empty($user['email_verified_at']))) {
             $pdo->rollBack();
             return $invalid;
         }
