@@ -53,12 +53,16 @@ expect(strlen($proof)===6,'SMS not dispatched');
 $fresh->prepare('INSERT INTO core_user_factors(user_id,secret,last_step) VALUES (1,?,0)')->execute([random_bytes(20)]);
 $secondFactor = verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true);
 expect(($secondFactor['error_code'] ?? '')==='OTP_REQUIRED','SMS skipped MFA');
+expect($fresh->query('SELECT phone_verified_at FROM users WHERE id=1')->fetchColumn() === null,
+    'Phone was verified before the second factor');
 $fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');
 expect(verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'], 'Unverified registered phone could not sign in');
+expect($fresh->query('SELECT phone_verified_at FROM users WHERE id=1')->fetchColumn() !== null,
+    'Completed SMS sign-in did not verify the registered phone');
 expect(!verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'], 'SMS challenge reused');
 $smsId = bin2hex(random_bytes(24));
 $fresh->prepare("INSERT INTO sso_sms_login(request_id,client_id,user_id,destination,otp_hash,expires_at) VALUES (?,?,1,?,?,NOW()+INTERVAL 3 MINUTE)")->execute([$smsId,$smsClient['id'],'09121112233',passwordResetOtpDigest('sms-login-'.$smsId,$proof)]);
-for ($attempt=0;$attempt<4;$attempt++) {
+for ($attempt=0;$attempt<5;$attempt++) {
     expect(!verifySsoChallenge($fresh,$smsClient,$smsId,'000000',null,true)['success'],'Invalid SMS accepted');
 }
 $fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');

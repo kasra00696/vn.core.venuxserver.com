@@ -71,7 +71,10 @@ switch ($action) {
     case 'sms_request':
     case 'sms_verify':
         $service = integrationClient('sso.browser_session');
-        if (empty($service['sms_login'])) apiError(403,'ورود پیامکی برای این سرویس فعال نیست.');
+        if (empty($service['sms_login'])) {
+            if ($service) ssoEvent($pdo, $service['id'], 'sms.request', 'disabled');
+            apiError(403,'ورود پیامکی برای این سرویس فعال نیست.');
+        }
         require_once __DIR__.'/../includes/sso_email.php';
         if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')
             || getSystemSetting($pdo,'kavenegar_status','1') !== '1'

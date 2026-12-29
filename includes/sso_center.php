@@ -21,10 +21,19 @@ function queueSsoEvent(PDO $pdo, int $user, string $event, ?string $client = nul
         ->execute([$event,$user,$event,$client,$client]);
 }
 
+function canManageFileSsoSms(array $client): bool
+{
+    $callbacks = $client['sso_callbacks'] ?? [];
+    return empty($client['managed']) && ($client['sso_pkce'] ?? false) === true
+        && in_array('sso.exchange', $client['permissions'] ?? [], true)
+        && in_array('sso.browser_session', $client['permissions'] ?? [], true)
+        && !empty(array_intersect($callbacks, $client['sso_browser_session_callbacks'] ?? $callbacks));
+}
+
 function ssoServices(PDO $pdo, array $clients): array
 {
-    foreach ($pdo->query('SELECT s.*, (m.client_id IS NOT NULL) AS sms_login
-        FROM sso_services s LEFT JOIN sso_sms_clients m ON m.client_id=s.client_id') as $row) {
+    $smsClients = array_fill_keys($pdo->query('SELECT client_id FROM sso_sms_clients')->fetchAll(PDO::FETCH_COLUMN), true);
+    foreach ($pdo->query('SELECT * FROM sso_services') as $row) {
         $id = $row['client_id'];
         if (isset($clients[$id])) {
             // A file-based service may also carry financial permissions. Keep its credentials authoritative.
@@ -44,6 +53,10 @@ function ssoServices(PDO $pdo, array $clients): array
             'managed' => true,
         ];
     }
+    foreach ($clients as $id => &$client) {
+        $client['sms_login'] = isset($smsClients[$id]) && (!empty($client['managed']) || canManageFileSsoSms($client));
+    }
+    unset($client);
     return $clients;
 }
 

@@ -391,6 +391,9 @@ $browserSessions = $user['status'] === 'active' ? $sessionsStmt->fetchAll() : []
                 <div>
                     <label class="block font-bold text-[var(--text-secondary)] mb-1">شماره تماس</label>
                     <input type="text" aria-label="شماره تماس" name="phone" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-vivid)]" value="<?= htmlspecialchars($user['phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    <?php if (!empty($user['phone'])): ?>
+                        <p class="mt-1 text-[var(--text-secondary)]"><?= empty($user['phone_verified_at']) ? 'شماره برای بازیابی رمز تأیید نشده است.' : 'شماره برای بازیابی رمز تأیید شده است.' ?></p>
+                    <?php endif; ?>
                 </div>
 
                 <div>

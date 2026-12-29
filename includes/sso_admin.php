@@ -20,6 +20,28 @@ function saveFileSsoKey(PDO $pdo, string $id, #[\SensitiveParameter] mixed $inpu
     }
 }
 
+function saveFileSsoSmsLogin(PDO $pdo, string $id, bool $enabled, int $admin): void
+{
+    $pdo->beginTransaction();
+    try {
+        $pdo->query('SELECT id FROM admins ORDER BY id LIMIT 1 FOR UPDATE')->fetchColumn();
+        $client = integrationClients()[$id] ?? [];
+        if (!canManageFileSsoSms($client)) {
+            throw new DomainException('فرم داخلی همراه با PKCE برای این سرویس فایلی فعال نیست.');
+        }
+        if ($enabled) {
+            $pdo->prepare('INSERT INTO sso_sms_clients (client_id) VALUES (?) ON DUPLICATE KEY UPDATE client_id=client_id')
+                ->execute([$id]);
+        } else {
+            $pdo->prepare('DELETE FROM sso_sms_clients WHERE client_id=?')->execute([$id]);
+        }
+        ssoEvent($pdo, $id, $enabled ? 'sms.enabled' : 'sms.disabled', 'admin-'.$admin);
+        $pdo->commit();
+    } finally {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+    }
+}
+
 function saveSsoService(PDO $pdo, array $input, int $admin): ?string
 {
     foreach (['client_id','label','callbacks','webhook','revision','days'] as $field) {

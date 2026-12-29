@@ -125,7 +125,7 @@ async function main() {
         // Simulate retrying the additive release after a partially recorded migration.
         run(php, [...phpArgs, '-r', `
             require 'config/database.php';
-            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql','20261227_system_master_key.sql')");
+            getDBConnection()->exec("DELETE FROM schema_migrations WHERE version IN ('20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql','20261227_system_master_key.sql','20261229_file_sso_sms.sql')");
         `]);
         run(php, [...phpArgs, 'scripts/migrate.php', 'deploy-sso']);
 
@@ -135,6 +135,11 @@ async function main() {
                 'permissions' => ['invoices.create', 'invoices.read', 'invoices.list', 'wallet.topup', 'wallet.deposit',
                     'wallet.withdraw', 'wallet.transaction_status', 'wallet.transactions', 'sms.send', 'sms.credit', 'sms.status'],
                 'payment_callbacks' => ['https://shop.example.test/payment'],
+            ], 'vnserver' => [
+                'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
+                'permissions' => ['sso.exchange'],
+                'sso_pkce' => true,
+                'sso_callbacks' => ['https://venuxserver.com/auth/callback'],
             ], 'reader' => [
                 'key_hash' => hash('sha256', getenv('WEB_TEST_SERVICE_KEY')),
                 'permissions' => ['wallet.balance'],

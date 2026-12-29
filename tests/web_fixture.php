@@ -11,7 +11,7 @@ CoreExternalTransport::useTestAdapters(
         $path = parse_url($url, PHP_URL_PATH);
         if (str_ends_with($path, '/verify/lookup.json')) {
             parse_str($options[CURLOPT_POSTFIELDS] ?? '', $payload);
-            if ($payload['receptor']==='09121112233' && $payload['template']==='VenuxMobileVerify'
+            if (in_array($payload['receptor'], ['09121112233', '09121112234'], true) && $payload['template']==='VenuxMobileVerify'
                 && preg_match('/^[0-9]{6}$/D',$payload['token'])) {
                 file_put_contents(getenv('WEB_SMS_CAPTURE'),$payload['token']);
             } elseif ($payload !== ['receptor' => '09123456789', 'token' => '123456', 'template' => 'fixtureverify']

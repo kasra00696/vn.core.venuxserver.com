@@ -27,7 +27,8 @@ try {
     $pdo = connectCoreDatabase(DB_HOST, (string)DB_PORT, DB_NAME, DB_USER, DB_PASS);
     if ($command === 'deploy-sso') {
         $pending = array_keys(corePendingMigrations($pdo));
-        if ($pending && !array_diff($pending, ['20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql','20261227_system_master_key.sql'])) {
+        if ($pending && !array_diff($pending, ['20261224_sso.sql','20261225_sms_login.sql','20261226_direct_checkout.sql',
+            '20261227_system_master_key.sql','20261229_file_sso_sms.sql'])) {
             applyCoreMigrations($pdo);
         }
     }

@@ -40,7 +40,10 @@ function requestSsoSms(PDO $pdo, array $client, string $phone): string
     $lookup = $pdo->prepare("SELECT id FROM users WHERE phone=? AND status='active'");
     $lookup->execute([$phone]);
     $id = (int)$lookup->fetchColumn();
-    if (!$id) return $request;
+    if (!$id) {
+        ssoEvent($pdo, $client['id'], 'sms.request', 'account_unavailable');
+        return $request;
+    }
 
     $code = (string)random_int(100000,999999);
     $digest = passwordResetOtpDigest('sms-login-'.$request,$code);
@@ -56,7 +59,9 @@ function requestSsoSms(PDO $pdo, array $client, string $phone): string
         $pdo->prepare('DELETE FROM sso_sms_login WHERE request_id=?')->execute([$request]);
         coreIncident($pdo,'sso.sms',$e);
         ssoEvent($pdo,$client['id'],'sms.delivery','failed',$id);
+        return $request;
     }
+    ssoEvent($pdo, $client['id'], 'sms.delivery', 'accepted', $id);
     return $request;
 }
 
@@ -96,11 +101,14 @@ function verifySsoChallenge(PDO $pdo, array $client, string $request, string $pr
         }
         if (!$valid) return $failed;
         $factor = coreUserFactor($pdo,$id);
-        if (!$factor && $client['require_mfa']) return $failed;
+        if (!$factor && !empty($client['require_mfa'])) return $failed;
         if ($factor && !coreAcceptFactor($pdo,$id,$factor,$otp)) {
             return ['success'=>false,'error_code'=>'OTP_REQUIRED','message'=>'کد برنامهٔ رمزساز را وارد کنید.'];
         }
         $pdo->prepare("DELETE FROM $table WHERE request_id=?")->execute([$request]);
+        if ($sms) {
+            $pdo->prepare('UPDATE users SET phone_verified_at=NOW() WHERE id=? AND phone_verified_at IS NULL')->execute([$id]);
+        }
         $token = generateUserCoreToken($pdo,$id,30,$client);
         logUserActivity($pdo,$id,$sms ? 'sms_login' : 'email_login');
         $pdo->commit();

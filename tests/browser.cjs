@@ -344,8 +344,50 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         const smsCapture = process.env.WEB_SMS_CAPTURE;
         const fs = require('node:fs');
         fs.unlinkSync(smsCapture);
+        require('node:child_process').execFileSync(process.env.PHP_BINARY || 'php',[...phpFlags,'-r',`
+            require 'config/database.php';
+            if (DB_NAME !== getenv('VENUX_TEST_WEB_DB')) throw new RuntimeException('Wrong fixture database');
+            getDBConnection()->prepare("UPDATE users SET phone='09121112234',phone_verified_at=NULL WHERE id=?")->execute([$argv[1]]);
+        `,String(user.id)]);
+        await check('control/sso.php?tab=clients');
+        const toggle = page.locator('form').filter({has:page.locator('[name=save_file_sms]')});
+        const fileHeaders = {Authorization:'Service vnserver:'+process.env.WEB_TEST_SERVICE_KEY};
+        const fileSms = (phone, status) => request('api/auth.php?action=sms_request', status,
+            {method:'POST',headers:fileHeaders,data:{phone}});
+        await fileSms('09121112234',403);
+        const toggleCsrf = await toggle.locator('[name=csrf_token]').inputValue();
+        async function saveFileSms(enabled) {
+            await request('control/sso.php', 303, {method:'POST',form:{
+                csrf_token:toggleCsrf, client_id:'vnserver', save_file_sms:'1', sms_enabled:enabled,
+                password:process.env.WEB_TEST_PASSWORD,
+            }});
+        }
+        await saveFileSms('1');
+        const unknownSms = await fileSms('09121112235',200);
+        assert.ok((await unknownSms.json()).success && !fs.existsSync(smsCapture));
+        const unknownLog = await request('control/sso.php?tab=events&q='+unknownSms.headers()['x-request-id'],200);
+        assert.ok((await unknownLog.text()).includes('account_unavailable'));
+        const fileChallenge = await (await fileSms('09121112234',200)).json();
+        const fileProof = fs.readFileSync(smsCapture,'utf8');
+        const fileCallback = 'https://venuxserver.com/auth/callback';
+        const fileState = randomBytes(32).toString('hex');
+        const fileCheck = await request('sso_session.php?' + new URLSearchParams({prompt:'none',
+            redirect_uri:fileCallback,state:fileState,code_challenge:'a'.repeat(43),
+        }),303);
+        const fileBinding = new URL(fileCheck.headers().location).searchParams.get('browser_challenge');
+        assert.ok(fileBinding);
+        const fileIdentity = await (await request('api/auth.php?action=sms_verify',200,{
+            method:'POST',headers:fileHeaders,data:{request_id:fileChallenge.request_id,code:fileProof,
+                browser_handoff:{redirect_uri:fileCallback,browser_challenge:fileBinding,state:fileState}},
+        })).json();
+        assert.equal(fileIdentity.user.uuid,user.uuid);
+        assert.ok(fileIdentity.browser_handoff?.code);
+        await saveFileSms('0');
+        await fileSms('09121112234',403);
+        await check('control/sso.php?edit=portal');
+        fs.unlinkSync(smsCapture);
         const recovery = await (await request('forgot_password.php', 200, {
-            method: 'POST', data: {action: 'request_otp', identifier: '09121112233', channel: 'sms'},
+            method: 'POST', data: {action: 'request_otp', identifier: '09121112234', channel: 'sms'},
         })).json();
         const recoveryCode = fs.readFileSync(smsCapture, 'utf8');
         const verifiedRecovery = await (await request('forgot_password.php', 200, {

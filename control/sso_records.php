@@ -64,7 +64,10 @@ $columns = match ($tab) {
 <a href="?tab=events&amp;q=<?= urlencode($value) ?>"><bdi><?= $esc($value) ?></bdi></a>
 <?php elseif ($tab==='events' && $index===4):
     $outcomes = ['ok'=>'موفق','failed'=>'ناموفق','limited'=>'محدود شده','invalid_code'=>'کد نامعتبر',
-        'invalid_handoff'=>'انتقال نامعتبر','login_required'=>'نیاز به ورود','OTP_REQUIRED'=>'نیاز به کد دومرحله‌ای'];
+        'invalid_handoff'=>'انتقال نامعتبر','login_required'=>'نیاز به ورود','OTP_REQUIRED'=>'نیاز به کد دومرحله‌ای',
+        'disabled'=>'ورود پیامکی غیرفعال است','account_unavailable'=>'حساب فعال برای شماره پیدا نشد',
+        'contact_unverified'=>'شماره برای بازیابی تأیید نشده است','delivery_failed'=>'خطا در ارسال پیامک',
+        'accepted'=>'پذیرفته‌شده برای ارسال'];
     $tone = $value==='ok'?'good':(in_array($value,['failed','limited','invalid_code','invalid_handoff'],true)?'bad':'');
 ?>
 <span class="state <?= $tone ?>" title="<?= $esc($value) ?>"><?= $esc($outcomes[$value] ?? $value) ?></span>

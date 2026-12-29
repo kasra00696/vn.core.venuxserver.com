@@ -81,6 +81,15 @@ function handleSsoAdminUpdate(PDO $pdo, array $admin, ?string &$secret): void
         $pdo->prepare("INSERT INTO sso_deliveries(client_id,subject,event,due_at)
             SELECT client_id,'','test',NOW() FROM sso_services WHERE client_id=? AND webhook<>'' AND enabled=1")
             ->execute([$_POST['test_hook']]);
+    } elseif (isset($_POST['save_file_sms'])) {
+        $id = $_POST['client_id'] ?? null;
+        $enabled = $_POST['sms_enabled'] ?? null;
+        if (!is_string($id) || !in_array($enabled, ['0', '1'], true)) {
+            throw new DomainException('تنظیم ورود پیامکی نامعتبر است.');
+        }
+        saveFileSsoSmsLogin($pdo, $id, $enabled === '1', $adminId);
+        header('Location: sso.php?tab=clients&saved=1', true, 303);
+        exit;
     } elseif (isset($_POST['prepare_file_key']) || isset($_POST['save_file_key'])) {
         $id = $_POST['client_id'] ?? null;
         $client = is_string($id) ? (integrationClients()[$id] ?? []) : [];
@@ -237,6 +246,16 @@ require __DIR__.'/layout_header.php';
 <?php endforeach ?>
 <pre dir="ltr"><?= $esc("require 'VenuxIdentity.php';\n\$auth = new VenuxIdentity(".var_export((string)$id,true).", ".var_export($callback,true).", getenv('VENUX_SECRET'));\n\$auth->start();") ?></pre>
 </details>
+<?php if (canManageFileSsoSms($client)): ?>
+<details><summary>ورود پیامکی با کاوه‌نگار (<?= $client['sms_login'] ? 'فعال' : 'غیرفعال' ?>)</summary>
+<form method="post">
+<input type="hidden" name="client_id" value="<?= $esc($id) ?>">
+<input type="hidden" name="sms_enabled" value="<?= $client['sms_login'] ? '0' : '1' ?>">
+<?php confirmSsoAdmin($csrfToken) ?>
+<button type="submit" name="save_file_sms" value="1"><?= $client['sms_login'] ? 'غیرفعال کردن ورود پیامکی' : 'فعال کردن ورود پیامکی' ?></button>
+</form>
+</details>
+<?php endif ?>
 <?php if (canPrepareFileSsoKey($client)): ?>
 <details><summary>ثبت کلید ورود</summary>
 <form method="post">
