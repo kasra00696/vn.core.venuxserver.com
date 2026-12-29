@@ -75,8 +75,7 @@ switch ($action) {
         require_once __DIR__.'/../includes/sso_email.php';
         if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')
             || getSystemSetting($pdo,'kavenegar_status','1') !== '1'
-            || trim(getSystemSetting($pdo,'kavenegar_api_key','')) === ''
-            || trim(getSystemSetting($pdo,'kavenegar_otp_template','verify')) === '') {
+            || trim(getSystemSetting($pdo,'kavenegar_api_key','')) === '') {
             apiError(503,'ورود پیامکی موقتاً در دسترس نیست.');
         }
         if ($action === 'sms_request') {

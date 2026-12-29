@@ -18,8 +18,7 @@ function sendCoreContactCode(PDO $pdo, array $account, string $field, string $de
         return false;
     }
     require_once __DIR__ . '/kavenegar.php';
-    $template = getSystemSetting($pdo, 'password_reset_sms_lookup_template', 'verify');
-    return sendKavenegarLookup($pdo, $destination, $template, $code, null, null, (int)$account['id'])['success'];
+    return sendKavenegarMobileVerification($pdo, $destination, $code, (int)$account['id'])['success'];
 }
 
 function coreAccountWrite(PDO $pdo, array $user, array $data): string

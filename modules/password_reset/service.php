@@ -314,7 +314,7 @@ function sendPasswordResetEmail(PDO $pdo, array $user, string $otpCode, int $min
 /**
  * ارسال کد بازیابی رمز عبور از طریق پیامک کاوه‌نگار
  */
-function sendPasswordResetSms(PDO $pdo, array $user, string $otpCode, int $minutes = 5): array
+function sendPasswordResetSms(PDO $pdo, array $user, string $otpCode): array
 {
     if (!VenuxModuleManager::isModuleEnabled('sms_kavenegar')) {
         return [
@@ -333,37 +333,8 @@ function sendPasswordResetSms(PDO $pdo, array $user, string $otpCode, int $minut
         ];
     }
 
-    $useOtpLookup = (getSystemSetting($pdo, 'password_reset_sms_use_lookup', '1') === '1');
-    $lookupTemplate = getSystemSetting($pdo, 'password_reset_sms_lookup_template', 'verify');
-
-    if ($useOtpLookup && !empty($lookupTemplate)) {
-        $res = sendKavenegarLookup($pdo, $phone, $lookupTemplate, $otpCode, null, null, (int)$user['id']);
-        if ($res['success']) {
-            return [
-                'success' => true,
-                'message' => 'کد تایید با موفقیت از طریق پیامک سریع (Lookup OTP) ارسال شد.'
-            ];
-        }
-    }
-
-    // ارسال پیامک عادی در صورت عدم استفاده از الگو یا بروز خطا در الگو
-    $defaultSms = "کد بازیابی رمز عبور شما در ونوکس: {code}\nاین کد تا {minutes} دقیقه معتبر است.";
-    $smsTemplate = getSystemSetting($pdo, 'password_reset_sms_template', $defaultSms);
-
-    $vars = [
-        '{code}'         => $otpCode,
-        '{username}'     => $user['username'],
-        '{display_name}' => $user['display_name'] ?: $user['username'],
-        '{minutes}'      => (string)$minutes,
-        '{company_name}' => getSystemSetting($pdo, 'company_name', 'اکوسیستم ونوکس')
-    ];
-    $smsText = str_replace(array_keys($vars), array_values($vars), $smsTemplate);
-
-    $res = sendKavenegarSms($pdo, $phone, $smsText, null, (int)$user['id'], false);
-    return [
-        'success' => $res['success'],
-        'message' => $res['message']
-    ];
+    $userId = (int)($user['id'] ?? 0);
+    return sendKavenegarMobileVerification($pdo, $phone, $otpCode, $userId ?: null);
 }
 
 /**
@@ -442,7 +413,7 @@ function initiatePasswordReset(PDO $pdo, string $identifier, string $channel = '
 
     // ارسال کد
     if ($selectedChannel === 'sms') {
-        $sendRes = sendPasswordResetSms($pdo, $user, $otpCode, $otpExpiryMinutes);
+        $sendRes = sendPasswordResetSms($pdo, $user, $otpCode);
     } else {
         $sendRes = sendPasswordResetEmail($pdo, $user, $otpCode, $otpExpiryMinutes);
     }

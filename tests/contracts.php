@@ -43,6 +43,8 @@ $smsClient = $hookClient + ['require_mfa'=>false,'scopes'=>''];
 $proof = '';
 CoreExternalTransport::useTestAdapters(static function($url,$options) use (&$proof): array {
     parse_str($options[CURLOPT_POSTFIELDS],$payload);
+    expect(str_ends_with($url, '/verify/lookup.json') && $payload['template'] === 'VenuxMobileVerify',
+        'SMS sign-in did not use the mobile verification template');
     $proof = $payload['token'];
     return ['{"return":{"status":200},"entries":[{"messageid":456}]}','',200];
 });
@@ -56,6 +58,31 @@ for ($attempt=0;$attempt<4;$attempt++) {
 }
 $fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');
 expect(!verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'],'SMS attempt cap ignored');
+
+require_once __DIR__ . '/../includes/account_security.php';
+$proof = '';
+expect(sendCoreContactCode($fresh, ['id' => 1], 'phone', '09121112233', '012345') && $proof === '012345',
+    'Phone verification did not send its code through the mobile template');
+
+saveSystemSettings($fresh, [
+    'password_reset_sms_use_lookup' => '0',
+    'password_reset_sms_lookup_template' => 'oldreset',
+    'kavenegar_mobile_verification_template' => 'AlternateMobileVerify',
+]);
+$recoveryAttempts = 0;
+CoreExternalTransport::useTestAdapters(static function (string $url, array $options) use (&$recoveryAttempts): array {
+    $recoveryAttempts++;
+    parse_str($options[CURLOPT_POSTFIELDS], $payload);
+    expect(str_ends_with($url, '/verify/lookup.json') && $payload['template'] === 'AlternateMobileVerify',
+        'Password reset did not use the configured mobile verification template');
+    return ['{"return":{"status":424}}', '', 424];
+});
+$failedRecovery = initiatePasswordReset($fresh, '09121112233', 'sms', '192.0.2.11');
+$lookup = $fresh->prepare('SELECT request_id FROM core_recovery_challenges WHERE public_id = ?');
+$lookup->execute([$failedRecovery['request_id']]);
+expect($failedRecovery['success'] && $recoveryAttempts === 1 && !$lookup->fetchColumn(),
+    'A rejected recovery template produced a usable challenge or attempted a second SMS');
+
 generateUserCoreToken($fresh,1,1,$hookClient);
 generateUserCoreToken($fresh,1,1,$hookClient);
 $logout = generateUserCoreToken($fresh,1)['token'];

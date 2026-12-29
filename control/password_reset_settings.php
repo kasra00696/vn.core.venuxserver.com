@@ -30,6 +30,7 @@ if (!VenuxModuleManager::isModuleEnabled('password_reset')) {
 }
 
 require_once __DIR__ . '/../modules/password_reset/service.php';
+require_once __DIR__ . '/../includes/kavenegar.php';
 
 $pdo = getDBConnection();
 
@@ -48,11 +49,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $channelMode   = trim($_POST['default_channel'] ?? 'user_choice');
             $expiryMinutes = max(2, min(30, (int)($_POST['expiry_minutes'] ?? 5)));
             
-            // تنظیمات پیامک
-            $smsUseLookup   = ($_POST['sms_use_lookup'] ?? '0') === '1' ? '1' : '0';
-            $smsLookupTpl   = trim($_POST['sms_lookup_template'] ?? 'verify');
-            $smsTemplate    = trim($_POST['sms_template'] ?? '');
-
             // تنظیمات SMTP و ایمیل
             $smtpHost   = trim($_POST['smtp_host'] ?? 'smtp.gmail.com');
             $smtpPort   = trim($_POST['smtp_port'] ?? '587');
@@ -67,9 +63,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $settings = [
                 'password_reset_default_channel' => $channelMode,
                 'password_reset_expiry_minutes' => (string)$expiryMinutes,
-                'password_reset_sms_use_lookup' => $smsUseLookup,
-                'password_reset_sms_lookup_template' => $smsLookupTpl,
-                'password_reset_sms_template' => $smsTemplate,
                 'password_reset_smtp_host' => $smtpHost,
                 'password_reset_smtp_port' => $smtpPort,
                 'password_reset_smtp_crypto' => $smtpCrypto,
@@ -113,15 +106,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (empty($testPhone)) {
             $errorMsg = 'لطفاً شماره موبایل تست را وارد کنید.';
         } else {
-            $dummyUser = [
-                'id'           => 0,
-                'username'     => 'admin_tester',
-                'display_name' => 'مدیر محترم ونوکس',
-                'email'        => '',
-                'phone'        => $testPhone
-            ];
             $testCode = (string)random_int(100000, 999999);
-            $res = sendPasswordResetSms($pdo, $dummyUser, $testCode, 5);
+            $res = sendPasswordResetSms($pdo, ['phone' => $testPhone], $testCode);
             $testResult = [
                 'type'    => 'sms',
                 'success' => $res['success'],
@@ -134,9 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // واکشی مقادیر فعلی تنظیمات
 $channelMode    = getSystemSetting($pdo, 'password_reset_default_channel', 'user_choice');
 $expiryMinutes  = getSystemSetting($pdo, 'password_reset_expiry_minutes', '5');
-$smsUseLookup   = getSystemSetting($pdo, 'password_reset_sms_use_lookup', '1');
-$smsLookupTpl   = getSystemSetting($pdo, 'password_reset_sms_lookup_template', 'verify');
-$smsTemplate    = getSystemSetting($pdo, 'password_reset_sms_template', "کد بازیابی رمز عبور شما در ونوکس: {code}\nاین کد تا {minutes} دقیقه معتبر است.");
+$mobileTemplate = kavenegarMobileVerificationTemplate($pdo);
 
 $smtpHost   = getSystemSetting($pdo, 'password_reset_smtp_host', 'smtp.gmail.com');
 $smtpPort   = getSystemSetting($pdo, 'password_reset_smtp_port', '587');
@@ -263,31 +247,12 @@ $emailTemplate = getSystemSetting($pdo, 'password_reset_email_template', $defaul
                     </span>
                 </div>
 
-                <div class="space-y-4">
-                    <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 cursor-pointer">
-                        <input type="checkbox" name="sms_use_lookup" value="1" <?= $smsUseLookup === '1' ? 'checked' : ''; ?> class="mt-0.5 accent-blue-600">
-                        <div>
-                            <span class="block text-xs font-bold text-slate-800 dark:text-slate-200">استفاده از اعتبارسنجی سریع کاوه‌نگار (Lookup OTP)</span>
-                            <span class="text-[11px] text-slate-400 block mt-0.5">ارسال زیر ۵ ثانیه و عبور تضمینی از بلک‌لیست تبلیغاتی مخابرات</span>
-                        </div>
-                    </label>
-
-                    <div>
-                        <label for="sms_lookup_template" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">نام الگوی تایید کاوه‌نگار (OTP Template):</label>
-                        <input type="text" id="sms_lookup_template" name="sms_lookup_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition text-left" dir="ltr" value="<?= htmlspecialchars($smsLookupTpl); ?>" placeholder="مثال: verify">
-                        <span class="text-[11px] text-slate-400 mt-1 block">
-                            نام پترنی که در پنل کاوه‌نگار تعریف نموده‌اید و متغیر <code>%token</code> در آن کد است.
-                        </span>
-                    </div>
-
-                    <div>
-                        <label for="sms_template" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">قالب متن پیامک ساده (برای خطوط اختصاصی یا فال‌بک):</label>
-                        <textarea id="sms_template" name="sms_template" class="w-full bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500 transition" rows="3"><?= htmlspecialchars($smsTemplate); ?></textarea>
-                        <span class="text-[11px] text-slate-400 mt-1 block">
-                            متغیرهای مجاز: <code>{code}</code> (کد ۶ رقمی)، <code>{minutes}</code> (مدت اعتبار)، <code>{username}</code>، <code>{company_name}</code>
-                        </span>
-                    </div>
-                </div>
+                <p class="text-xs text-slate-700 dark:text-slate-300">
+                    پیامک بازیابی با الگوی تأیید موبایل <code dir="ltr"><?= htmlspecialchars($mobileTemplate); ?></code> ارسال می‌شود.
+                </p>
+                <?php if (hasAdminPermission('sms.view')): ?>
+                    <a href="sms.php" class="mt-3 inline-block text-xs font-bold text-blue-600 dark:text-blue-400">تنظیمات پیامک کاوه‌نگار</a>
+                <?php endif; ?>
             </div>
 
         </div>

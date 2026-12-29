@@ -49,18 +49,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sender      = trim($_POST['kavenegar_sender'] ?? '');
         $status      = ($_POST['kavenegar_status'] ?? '') === '1' ? '1' : '0';
         $otpTemplate = trim($_POST['kavenegar_otp_template'] ?? 'verify');
+        $mobileTemplate = $_POST['kavenegar_mobile_verification_template'] ?? kavenegarMobileVerificationTemplate($pdo);
+        $mobileTemplate = is_string($mobileTemplate) ? trim($mobileTemplate) : null;
         $notifyPay   = ($_POST['sms_notify_payment'] ?? '0') === '1' ? '1' : '0';
 
         $settings = [
             'kavenegar_sender' => $sender,
             'kavenegar_status' => $status,
             'kavenegar_otp_template' => $otpTemplate,
+            'kavenegar_mobile_verification_template' => $mobileTemplate,
             'sms_notify_payment' => $notifyPay,
         ];
         if ($apiKey !== '') {
             $settings['kavenegar_api_key'] = $apiKey;
         }
-        if (saveSystemSettings($pdo, $settings)) {
+        if ($mobileTemplate === null || !preg_match('/^[A-Za-z0-9-]{0,100}$/D', $mobileTemplate)) {
+            $errorMsg = 'نام الگوی تأیید موبایل باید با حروف انگلیسی، عدد یا خط تیره و بدون فاصله وارد شود.';
+        } elseif (saveSystemSettings($pdo, $settings)) {
             $successMsg = 'تنظیمات وب‌سرویس پیامک کاوه‌نگار ذخیره شد.';
         } else {
             $errorMsg = 'ذخیره تنظیمات وب‌سرویس پیامک انجام نشد.';
@@ -81,15 +86,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($errorMsg === '' && isset($_POST['test_sms']) && $canManageSms) {
         $testReceptor = is_string($_POST['test_receptor'] ?? null) ? trim($_POST['test_receptor']) : '';
+        $testMode = $_POST['test_mode'] ?? '';
+        $token = is_string($_POST['test_token'] ?? null) ? trim($_POST['test_token']) : '';
 
         if ($testReceptor === '') {
             $testResult = [
                 'success' => false,
                 'message' => 'لطفاً شماره موبایل دریافت‌کننده پیامک تست را وارد فرمایید.'
             ];
-        } elseif (($_POST['test_mode'] ?? '') === 'lookup') {
+        } elseif ($testMode === 'mobile_verification') {
+            $testResult = sendKavenegarMobileVerification($pdo, $testReceptor, $token);
+        } elseif ($testMode === 'lookup') {
             $template = trim(getSystemSetting($pdo, 'kavenegar_otp_template', 'verify'));
-            $token = is_string($_POST['test_token'] ?? null) ? trim($_POST['test_token']) : '';
             $testResult = $template === '' || $token === ''
                 ? ['success' => false, 'message' => 'نام الگوی تأییدشده را در تنظیمات ذخیره کنید و مقدار توکن تست را وارد کنید.']
                 : sendKavenegarLookup($pdo, $testReceptor, $template, $token);
@@ -157,6 +165,7 @@ $apiKey       = getSystemSetting($pdo, 'kavenegar_api_key', '');
 $senderLine   = getSystemSetting($pdo, 'kavenegar_sender', '');
 $isSmsEnabled = (getSystemSetting($pdo, 'kavenegar_status', '1') === '1');
 $otpTemplate  = getSystemSetting($pdo, 'kavenegar_otp_template', 'verify');
+$mobileTemplate = kavenegarMobileVerificationTemplate($pdo);
 $notifyPay    = (getSystemSetting($pdo, 'sms_notify_payment', '1') === '1');
 
 $accountInfo = null;
@@ -404,7 +413,7 @@ if ($canManageSms && $targetUserId > 0) {
                 </div>
 
                 <div>
-                    <label class="block font-bold text-[var(--text-secondary)] mb-1">نام الگوی اعتبارسنجی (Lookup)</label>
+                    <label class="block font-bold text-[var(--text-secondary)] mb-1">الگوی پیش‌فرض پیامک عمومی (Lookup)</label>
                     <input 
                         type="text" 
                         aria-label="قالب کد تأیید" name="kavenegar_otp_template"
@@ -414,6 +423,15 @@ if ($canManageSms && $targetUserId > 0) {
                         dir="ltr"
                         <?= !$canManageSms ? 'disabled' : ''; ?>
                     >
+                </div>
+                <div>
+                    <label for="mobileVerificationTemplate" class="block font-bold text-[var(--text-secondary)] mb-1">الگوی تأیید شماره موبایل</label>
+                    <input type="text" id="mobileVerificationTemplate" name="kavenegar_mobile_verification_template"
+                        class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent-vivid)]"
+                        value="<?= htmlspecialchars($mobileTemplate); ?>" placeholder="<?= KAVENEGAR_DEFAULT_MOBILE_VERIFICATION_TEMPLATE; ?>"
+                        maxlength="100" dir="ltr" aria-describedby="mobileVerificationTemplateHint"
+                        <?= !$canManageSms ? 'disabled' : ''; ?>>
+                    <p id="mobileVerificationTemplateHint" class="mt-1 text-[var(--text-secondary)]">برای ورود پیامکی، بازیابی رمز عبور و تأیید شماره حساب استفاده می‌شود.</p>
                 </div>
             </div>
 
@@ -458,7 +476,8 @@ if ($canManageSms && $targetUserId > 0) {
                         <label for="smsTestMode" class="block font-bold text-[var(--text-secondary)] mb-1">روش ارسال تست</label>
                         <select id="smsTestMode" name="test_mode" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                             <option value="simple">پیامک متنی</option>
-                            <option value="lookup">الگوی اعتبارسنجی (Lookup)</option>
+                            <option value="lookup">الگوی پیش‌فرض پیامک عمومی (Lookup)</option>
+                            <option value="mobile_verification">الگوی تأیید شماره موبایل</option>
                         </select>
                     </div>
                     <div id="smsTestText" class="sm:col-span-2">
@@ -468,7 +487,7 @@ if ($canManageSms && $targetUserId > 0) {
                     <div id="smsTestLookup" class="hidden sm:col-span-2">
                         <label for="smsTestToken" class="block font-bold text-[var(--text-secondary)] mb-1">توکن تست برای الگوی ذخیره‌شده</label>
                         <input type="text" id="smsTestToken" name="test_token" class="w-full p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" dir="ltr">
-                        <p class="mt-1 text-[var(--text-secondary)]">تست با الگوی <?= htmlspecialchars($otpTemplate); ?> انجام می‌شود. الگو باید در پنل کاوه‌نگار تأیید شده باشد.</p>
+                        <p class="mt-1 text-[var(--text-secondary)]">الگوی انتخابی باید در پنل کاوه‌نگار تأیید شده باشد. برای تأیید موبایل، کد ۶ رقمی وارد کنید.</p>
                     </div>
                 </div>
                 <button type="submit" class="w-full py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-bold hover:border-[var(--accent-vivid)]" <?= (!$canManageSms || empty($apiKey)) ? 'disabled' : ''; ?>>
@@ -665,7 +684,7 @@ if ($canManageSms && $targetUserId > 0) {
 <script>
 const smsTestMode = document.getElementById('smsTestMode');
 function updateSmsTestFields() {
-    const lookup = smsTestMode.value === 'lookup';
+    const lookup = smsTestMode.value !== 'simple';
     document.getElementById('smsTestText').classList.toggle('hidden', lookup);
     document.getElementById('smsTestLookup').classList.toggle('hidden', !lookup);
     document.getElementById('smsTestToken').required = lookup;

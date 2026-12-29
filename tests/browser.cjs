@@ -108,11 +108,14 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         });
         await check('control/sms.php');
         const smsTestForm = page.locator('form').filter({has: page.locator('[name=test_sms]')});
-        await smsTestForm.locator('[name=test_mode]').selectOption('lookup');
-        await smsTestForm.locator('[name=test_receptor]').fill('09123456789');
-        await smsTestForm.locator('[name=test_token]').fill('123456');
-        await Promise.all([page.waitForNavigation(), smsTestForm.locator('button[type=submit]').click()]);
-        await page.getByText('شناسه پیگیری کاوه‌نگار: 12346').waitFor();
+        assert.equal(await page.locator('[name=kavenegar_mobile_verification_template]').inputValue(), 'VenuxMobileVerify');
+        for (const mode of ['lookup', 'mobile_verification']) {
+            await smsTestForm.locator('[name=test_mode]').selectOption(mode);
+            await smsTestForm.locator('[name=test_receptor]').fill('09123456789');
+            await smsTestForm.locator('[name=test_token]').fill('123456');
+            await Promise.all([page.waitForNavigation(), smsTestForm.locator('button[type=submit]').click()]);
+            await page.getByText('شناسه پیگیری کاوه‌نگار: 12346').waitFor();
+        }
 
         const service = {Authorization: 'Service testshop:' + process.env.WEB_TEST_SERVICE_KEY};
         const bearer = {Authorization: 'Bearer ' + otherToken};
@@ -335,6 +338,17 @@ const {randomBytes,createHash,createPublicKey,verify} = require('node:crypto');
         assert.equal(byPhone.user.uuid,user.uuid);
         assert.equal(byPhone.user.phone,undefined);
         assert.equal((await submitCode(smsCode)).status(),401);
+        const smsCapture = process.env.WEB_SMS_CAPTURE;
+        const fs = require('node:fs');
+        fs.unlinkSync(smsCapture);
+        const recovery = await (await request('forgot_password.php', 200, {
+            method: 'POST', data: {action: 'request_otp', identifier: '09121112233', channel: 'sms'},
+        })).json();
+        const recoveryCode = fs.readFileSync(smsCapture, 'utf8');
+        const verifiedRecovery = await (await request('forgot_password.php', 200, {
+            method: 'POST', data: {action: 'verify_otp', request_id: recovery.request_id, code: recoveryCode},
+        })).json();
+        assert.ok(verifiedRecovery.reset_token);
         const sessionCheck = await request('sso_session.php?' + new URLSearchParams({
             prompt:'none', redirect_uri:loginCallback, state:id.repeat(4), code_challenge:'a'.repeat(43)
         }),303);

@@ -11,6 +11,23 @@ if (!defined('VENUX_CORE')) {
 require_once dirname(dirname(__DIR__)) . '/config/database.php';
 require_once __DIR__ . '/../../includes/external_transport.php';
 
+const KAVENEGAR_DEFAULT_MOBILE_VERIFICATION_TEMPLATE = 'VenuxMobileVerify';
+
+function kavenegarMobileVerificationTemplate(PDO $pdo): string
+{
+    $template = trim(getSystemSetting($pdo, 'kavenegar_mobile_verification_template'));
+    return $template === '' ? KAVENEGAR_DEFAULT_MOBILE_VERIFICATION_TEMPLATE : $template;
+}
+
+function sendKavenegarMobileVerification(PDO $pdo, string $receptor, string $code, ?int $userId = null): array
+{
+    if (!preg_match('/^[0-9]{6}$/D', $code)) {
+        return ['success' => false, 'message' => 'کد تأیید باید ۶ رقم باشد.'];
+    }
+
+    return sendKavenegarLookup($pdo, $receptor, kavenegarMobileVerificationTemplate($pdo), $code, userId: $userId);
+}
+
 /**
  * نرمال‌سازی شماره موبایل به فرمت استاندارد 09xxxxxxxxx
  */
