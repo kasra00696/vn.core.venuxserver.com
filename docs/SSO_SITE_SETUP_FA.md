@@ -27,7 +27,7 @@ Content-Type: application/json
 | `GET /auth/callback` | بررسی state و تکمیل بررسی یا انتقال نشست | `callback($_GET)` |
 | `POST /register` | ساخت حساب Core و آغاز انتقال نشست | `submit('register', $_POST)` |
 | `POST /login` | ورود با رمز و در صورت نیاز عامل دوم | `submit('login', $_POST)` |
-| `POST /login/sms/request` | درخواست کد برای شمارهٔ تأییدشده | `requestSms($phone)` |
+| `POST /login/sms/request` | درخواست کد برای شمارهٔ ثبت‌شده | `requestSms($phone)` |
 | `POST /login/sms/verify` | بررسی کد پیامک و در صورت نیاز عامل دوم | `submit('sms_verify', $_POST)` |
 | `GET /dashboard` | نمایش محتوای حساب پس از بررسی توکن | `user()` |
 | `POST /logout` | خروج از همهٔ سایت‌ها و دستگاه‌ها | `logout()` |

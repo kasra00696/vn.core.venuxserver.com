@@ -37,7 +37,7 @@ function requestSsoSms(PDO $pdo, array $client, string $phone): string
         || !reserveCoreAttempt($pdo,'sms-login-client',$client['id'],1000,600)) {
         return $request;
     }
-    $lookup = $pdo->prepare("SELECT id FROM users WHERE phone=? AND phone_verified_at IS NOT NULL AND status='active'");
+    $lookup = $pdo->prepare("SELECT id FROM users WHERE phone=? AND status='active'");
     $lookup->execute([$phone]);
     $id = (int)$lookup->fetchColumn();
     if (!$id) return $request;
@@ -78,8 +78,9 @@ function verifySsoChallenge(PDO $pdo, array $client, string $request, string $pr
     if (!$id || !reserveCoreAttempt($pdo,$field.'-proof',$request,$sms ? 5 : 6,300)) return $failed;
     $pdo->beginTransaction();
     try {
+        $verifiedEmail = $sms ? '' : ' AND email_verified_at IS NOT NULL';
         $account = $pdo->prepare("SELECT id,uuid,username,display_name,email,phone,is_verified FROM users
-            WHERE id=? AND status='active' AND {$field}_verified_at IS NOT NULL FOR UPDATE");
+            WHERE id=? AND status='active' {$verifiedEmail} FOR UPDATE");
         $account->execute([$id]);
         $user = $account->fetch();
         $row = $pdo->prepare("SELECT * FROM $table WHERE request_id=? AND user_id=? AND client_id=? AND expires_at>NOW() FOR UPDATE");

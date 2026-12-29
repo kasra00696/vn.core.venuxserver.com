@@ -38,7 +38,7 @@ $fresh->prepare("INSERT INTO sso_services(client_id,label,callbacks,key_hash,sco
     VALUES ('hooks','Hook test','[]',?,'',1,'https://8.8.8.8/test')")->execute([$webhookKey]);
 $hookClient = ['managed'=>true,'id'=>'hooks'];
 $fresh->exec("INSERT INTO sso_sms_clients(client_id) VALUES ('hooks')");
-$fresh->exec("UPDATE users SET phone='09121112233',phone_verified_at=NOW() WHERE id=1");
+$fresh->exec("UPDATE users SET phone='09121112233',phone_verified_at=NULL WHERE id=1");
 $smsClient = $hookClient + ['require_mfa'=>false,'scopes'=>''];
 $proof = '';
 CoreExternalTransport::useTestAdapters(static function($url,$options) use (&$proof): array {
@@ -53,6 +53,11 @@ expect(strlen($proof)===6,'SMS not dispatched');
 $fresh->prepare('INSERT INTO core_user_factors(user_id,secret,last_step) VALUES (1,?,0)')->execute([random_bytes(20)]);
 $secondFactor = verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true);
 expect(($secondFactor['error_code'] ?? '')==='OTP_REQUIRED','SMS skipped MFA');
+$fresh->exec('DELETE FROM core_user_factors WHERE user_id=1');
+expect(verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'], 'Unverified registered phone could not sign in');
+expect(!verifySsoChallenge($fresh,$smsClient,$smsId,$proof,null,true)['success'], 'SMS challenge reused');
+$smsId = bin2hex(random_bytes(24));
+$fresh->prepare("INSERT INTO sso_sms_login(request_id,client_id,user_id,destination,otp_hash,expires_at) VALUES (?,?,1,?,?,NOW()+INTERVAL 3 MINUTE)")->execute([$smsId,$smsClient['id'],'09121112233',passwordResetOtpDigest('sms-login-'.$smsId,$proof)]);
 for ($attempt=0;$attempt<4;$attempt++) {
     expect(!verifySsoChallenge($fresh,$smsClient,$smsId,'000000',null,true)['success'],'Invalid SMS accepted');
 }
